@@ -810,10 +810,20 @@ authRouter.post("/switch-workspace", jwtUserAuthMiddleware, async (req: Request,
     }
 
     const ctx = getTenantContext();
-    const org = organizationId || `org_${cleanTenantId}`;
     const email = ctx.userEmail || "admin@acme.com";
-    const sub = ctx.userId || `user_${Date.now()}`;
-    const role = (ctx.role as "OWNER" | "ADMIN" | "FINANCE_OPERATOR" | "AUDITOR") || "ADMIN";
+    const registeredUser = await UserMasterModel.findOne({ email: email.toLowerCase().trim() }).lean();
+    const org =
+      registeredUser?.organizationId ||
+      (ctx.organizationId && ctx.organizationId !== "org_onboarding" ? ctx.organizationId : undefined) ||
+      targetTenant.organizationId ||
+      organizationId ||
+      `org_${cleanTenantId}`;
+    const sub = ctx.userId || (registeredUser ? String(registeredUser._id) : `user_${Date.now()}`);
+    const role =
+      (registeredUser?.role as "OWNER" | "ADMIN" | "FINANCE_OPERATOR" | "AUDITOR") ||
+      (ctx.role as "OWNER" | "ADMIN" | "FINANCE_OPERATOR" | "AUDITOR") ||
+      "ADMIN";
+    const displayName = registeredUser?.name || "TeamNova Admin";
 
     const token = jwt.sign(
       {
@@ -839,7 +849,7 @@ authRouter.post("/switch-workspace", jwtUserAuthMiddleware, async (req: Request,
       },
       user: {
         email,
-        name: "TeamNova Admin",
+        name: displayName,
         tenantId: cleanTenantId,
         organizationId: org,
         role,
