@@ -809,7 +809,7 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
                   required
                   value={transferTargetId}
                   onChange={(e) => setTransferTargetId(e.target.value)}
-                  placeholder="e.g. technova_a1b2 or bristi"
+                  placeholder="Enter target workspace ID (alpha_corp)"
                   className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-indigo-500 transition"
                 />
                 {tenants.filter((t) => t.tenantId !== currentTenant && t.status === "ACTIVE").length > 0 && (
