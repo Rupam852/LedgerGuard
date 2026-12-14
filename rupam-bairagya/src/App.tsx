@@ -111,8 +111,9 @@ export function App() {
     totalRevenueCents: 0,
   });
 
-  // Center Popup Loading Spinner State
+  // Center Popup Loading Spinner State (Login, Logout, Tenant Switch, Initial Boot)
   const [isLoadingOverlay, setIsLoadingOverlay] = useState<boolean>(true);
+  const [isViewTransitioning, setIsViewTransitioning] = useState<boolean>(false);
   const [loadingText, setLoadingText] = useState<string>("Initializing LedgerGuard...");
   const [loadingSubText, setLoadingSubText] = useState<string>("Connecting to isolated database & verifying session...");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
@@ -191,74 +192,24 @@ export function App() {
       return;
     }
 
-    const viewMetadata: Record<string, { title: string; sub: string }> = {
-      overview: {
-        title: "Loading Dashboard Overview...",
-        sub: `Syncing real-time revenue & transaction metrics from MongoDB Atlas...`,
-      },
-      ledger: {
-        title: "Fetching Live Invoices...",
-        sub: `Querying isolated ledger transactions for workspace: ${currentTenant}...`,
-      },
-      tenants: {
-        title: "Loading Workspaces Registry...",
-        sub: "Fetching isolated database clusters & security credentials...",
-      },
-      analytics: {
-        title: "Computing Telemetry & Usage...",
-        sub: "Aggregating 12-hour throughput and quota consumption...",
-      },
-      security: {
-        title: "Loading Cryptographic Vault...",
-        sub: "Validating asymmetric RSA-256 keys & signature verification...",
-      },
-      apikeys: {
-        title: "Loading Developer Credentials...",
-        sub: "Fetching workspace API keys & webhook endpoints...",
-      },
-      organization: {
-        title: "Loading Organization Settings...",
-        sub: "Fetching account profile, Tenant IDs & workspace controls...",
-      },
-    };
-
-    const meta = viewMetadata[nextView] || {
-      title: "Loading View...",
-      sub: "Fetching updated data from secure backend...",
-    };
-
-    setLoadingText(meta.title);
-    setLoadingSubText(meta.sub);
-    setIsLoadingOverlay(true);
-
-    const startTime = Date.now();
-
+    setCurrentView(nextView);
     try {
-      // Fetch latest real-time data for the active workspace
+      localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, nextView);
+    } catch {
+      // Ignore storage errors
+    }
+    const nextUrl = buildViewUrl(nextView);
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.pushState({ view: nextView }, "", nextUrl);
+    }
+
+    setIsViewTransitioning(true);
+    try {
       await loadUserData(currentTenant);
     } catch (err) {
       console.error("Failed to refresh data on view switch:", err);
     } finally {
-      // 2. Set current view and persist across refreshes + browser history
-      setCurrentView(nextView);
-      try {
-        localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, nextView);
-      } catch {
-        // Ignore storage errors
-      }
-      const nextUrl = buildViewUrl(nextView);
-      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-        window.history.pushState({ view: nextView }, "", nextUrl);
-      }
-
-      // 3. Keep smooth minimum duration (~450ms) so spinner is smoothly visible and UI doesn't stutter
-      const elapsed = Date.now() - startTime;
-      const minDuration = 450;
-      if (elapsed < minDuration) {
-        await new Promise((resolve) => setTimeout(resolve, minDuration - elapsed));
-      }
-
-      setIsLoadingOverlay(false);
+      setIsViewTransitioning(false);
     }
   };
 
@@ -521,9 +472,17 @@ export function App() {
 
             <main
               id="main-content"
-              className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50/70 dark:bg-[#0B0F17]/95 transition-colors duration-200"
+              className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50/70 dark:bg-[#0B0F17]/95 transition-colors duration-200 relative"
             >
-              <div key={currentView} className="max-w-6xl mx-auto animate-fade-in">
+              {isViewTransitioning && (
+                <div className="sticky top-0 left-0 right-0 z-40 -mt-4 sm:-mt-6 lg:-mt-8 mb-4 sm:mb-6 lg:mb-8 h-0.5 bg-gradient-to-r from-blue-500 via-indigo-500 to-blue-500 animate-pulse rounded-full" />
+              )}
+              <div
+                key={currentView}
+                className={`max-w-6xl mx-auto animate-fade-in transition-all duration-200 ${
+                  isViewTransitioning ? "blur-[1.5px] opacity-80 pointer-events-none" : ""
+                }`}
+              >
                 {currentView === "overview" && (
                   <DashboardOverview
                     currentTenant={currentTenant}
