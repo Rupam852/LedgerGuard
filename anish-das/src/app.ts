@@ -10,6 +10,7 @@ import { tenantsRouter } from "./routes/tenants.routes.js";
 import { billingRouter } from "./routes/billing.routes.js";
 import { analyticsRouter } from "./routes/analytics.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
+import { webhooksRouter } from "./routes/webhooks.routes.js";
 
 export const app = express();
 
@@ -74,6 +75,9 @@ app.use("/billing", billingJwtGuard, requireWriteRoleMiddleware, cryptoVerifierM
 
 app.use("/api/v1/analytics", jwtUserAuthMiddleware, analyticsRouter);
 app.use("/analytics", jwtUserAuthMiddleware, analyticsRouter);
+
+app.use("/api/v1/webhooks", jwtTenantAuthMiddleware, requireWriteRoleMiddleware, webhooksRouter);
+app.use("/webhooks", jwtTenantAuthMiddleware, requireWriteRoleMiddleware, webhooksRouter);
 
 app.use("/health", healthRouter);
 app.use("/api/v1/health", healthRouter);
