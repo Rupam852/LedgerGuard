@@ -475,14 +475,11 @@ export function App() {
               className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50/70 dark:bg-[#0B0F17]/95 transition-colors duration-200 relative"
             >
               {isViewTransitioning && (
-                <div className="sticky top-0 left-0 right-0 z-40 -mt-4 sm:-mt-6 lg:-mt-8 mb-4 sm:mb-6 lg:mb-8 h-0.5 bg-gradient-to-r from-blue-500 via-indigo-500 to-blue-500 animate-pulse rounded-full" />
+                <div className="fixed top-14 sm:top-16 left-0 right-0 z-50 h-[2.5px] bg-blue-500/15 overflow-hidden pointer-events-none">
+                  <div className="h-full w-2/5 bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 animate-top-progress rounded-full" />
+                </div>
               )}
-              <div
-                key={currentView}
-                className={`max-w-6xl mx-auto animate-fade-in transition-all duration-200 ${
-                  isViewTransitioning ? "blur-[1.5px] opacity-80 pointer-events-none" : ""
-                }`}
-              >
+              <div key={currentView} className="max-w-6xl mx-auto animate-fade-in">
                 {currentView === "overview" && (
                   <DashboardOverview
                     currentTenant={currentTenant}
