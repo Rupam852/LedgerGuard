@@ -189,7 +189,7 @@ export const RollbackVisualizerModal: React.FC<RollbackVisualizerModalProps> = (
                   key={step.num}
                   className={`p-2.5 rounded-xl border transition-all duration-200 ${
                     isActive
-                      ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 ring-2 ring-blue-500/15 shadow-xs"
+                      ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 ring-2 ring-blue-500/15 shadow-xs scale-[1.01]"
                       : isPassed
                       ? "border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/30"
                       : "border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#1E293B]/60 shadow-2xs"

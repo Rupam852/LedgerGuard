@@ -56,6 +56,7 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
   const [filter, setFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [recentInvoiceNumber, setRecentInvoiceNumber] = useState<string | null>(null);
   const [isRollbackModalOpen, setIsRollbackModalOpen] = useState<boolean>(false);
 
   const [isCharging, setIsCharging] = useState<boolean>(false);
@@ -107,7 +108,7 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
       const amountCents = Math.round(totalTaxable * 100);
       const unitPriceCents = Math.round(unitRate * 100);
 
-      await apiClient.post("/billing/charge", {
+      const chargeRes = await apiClient.post("/billing/charge", {
         idempotencyKey: `idem_${Date.now()}_${Math.random().toString(36).substring(7)}`,
         amountCents,
         quantity: qty,
@@ -122,6 +123,14 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
         isGstApplicable: isGstEnabled,
         description: descriptionInput.trim() ? descriptionInput.trim() : "N/A",
       });
+
+      const createdInvNum = chargeRes.data?.invoice?.invoiceNumber;
+      if (createdInvNum) {
+        setRecentInvoiceNumber(createdInvNum);
+        setTimeout(() => {
+          setRecentInvoiceNumber((prev) => (prev === createdInvNum ? null : prev));
+        }, 2500);
+      }
 
       setAmountInput("");
       setQuantityInput("1");
@@ -295,11 +304,17 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
                   </div>
                 </div>
               ) : (
-                filtered.map((inv) => (
+                filtered.map((inv) => {
+                  const isNewlyCommitted = recentInvoiceNumber === inv.invoiceNumber;
+                  return (
                   <div
                     key={inv.invoiceNumber}
                     onClick={() => setSelectedInvoice(inv)}
-                    className="p-3.5 sm:p-4 hover:bg-slate-50 dark:hover:bg-[#1E293B]/60 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 cursor-pointer group"
+                    className={`p-3.5 sm:p-4 transition-all duration-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 cursor-pointer group ${
+                      isNewlyCommitted
+                        ? "bg-emerald-50/80 dark:bg-emerald-950/35 ring-1 ring-inset ring-emerald-300/80 dark:ring-emerald-700/60"
+                        : "hover:bg-slate-50 dark:hover:bg-[#1E293B]/60"
+                    }`}
                   >
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -346,7 +361,8 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
                       <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:translate-x-0.5 transition shrink-0" />
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
