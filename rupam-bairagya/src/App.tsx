@@ -7,6 +7,7 @@ import { TenantsManagementView } from "./views/TenantsManagementView.js";
 import { AnalyticsView } from "./views/AnalyticsView.js";
 import { SecurityAuditView } from "./views/SecurityAuditView.js";
 import { ApiKeysView } from "./views/ApiKeysView.js";
+import { OrganizationSettingsView } from "./views/OrganizationSettingsView.js";
 import { LoginPage } from "./views/LoginPage.js";
 import { PublicInvoiceVerificationView } from "./views/PublicInvoiceVerificationView.js";
 import { LoadingOverlay } from "./components/LoadingOverlay.js";
@@ -15,7 +16,7 @@ import { apiClient } from "./services/api.js";
 import { getApiErrorCode, getApiErrorStatus } from "./utils/errors.js";
 
 const ACTIVE_VIEW_STORAGE_KEY = "ledgerguard_active_view";
-const VALID_VIEWS = new Set(["overview", "ledger", "tenants", "analytics", "security", "apikeys"]);
+const VALID_VIEWS = new Set(["overview", "ledger", "tenants", "analytics", "security", "apikeys", "organization"]);
 
 function getViewFromUrl(): string | null {
   if (typeof window === "undefined") return null;
@@ -214,6 +215,10 @@ export function App() {
       apikeys: {
         title: "Loading Developer Credentials...",
         sub: "Fetching workspace API keys & webhook endpoints...",
+      },
+      organization: {
+        title: "Loading Organization Settings...",
+        sub: "Fetching account profile, Tenant IDs & workspace controls...",
       },
     };
 
@@ -554,6 +559,26 @@ export function App() {
                 )}
                 {currentView === "apikeys" && (
                   <ApiKeysView currentTenant={currentTenant} />
+                )}
+                {currentView === "organization" && (
+                  <OrganizationSettingsView
+                    tenants={tenants}
+                    currentTenant={currentTenant}
+                    onRefresh={() => {
+                      fetchTenants();
+                      fetchInvoices();
+                    }}
+                    onAccountDeleted={() => {
+                      localStorage.removeItem("ledgerguard_auth_token");
+                      localStorage.removeItem("ledgerguard_user");
+                      localStorage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
+                      setAuthToken(null);
+                      setCurrentUser(null);
+                      setInvoices([]);
+                      setTenants([]);
+                    }}
+                    onOpenWorkspaces={() => handleSelectView("tenants")}
+                  />
                 )}
               </div>
             </main>
