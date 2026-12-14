@@ -46,7 +46,11 @@ export const Header: React.FC<HeaderProps> = ({
     };
 
     fetchTelemetry();
-    const interval = setInterval(fetchTelemetry, 15000);
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        fetchTelemetry();
+      }
+    }, 60000);
     return () => clearInterval(interval);
   }, []);
 
