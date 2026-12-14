@@ -11,12 +11,24 @@ import {
   AlertCircle,
   ShieldCheck,
   Save,
+  Clock,
 } from "lucide-react";
 import { apiClient } from "../services/api.js";
 import { getApiErrorMessage } from "../utils/errors.js";
 
 interface ApiKeysViewProps {
   currentTenant: string;
+}
+
+interface WebhookDeliveryLog {
+  id: string;
+  event: string;
+  targetUrl: string;
+  statusCode: number | null;
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  timestamp: string;
 }
 
 export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
@@ -28,6 +40,8 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
   const [testPubKey, setTestPubKey] = useState<string>("Loading...");
   const [signingSecret, setSigningSecret] = useState<string>("Loading...");
   const [webhookUrl, setWebhookUrl] = useState<string>("");
+  const [deliveryLogs, setDeliveryLogs] = useState<WebhookDeliveryLog[]>([]);
+  const [isRefreshingLogs, setIsRefreshingLogs] = useState<boolean>(false);
 
   const [isLoadingConfig, setIsLoadingConfig] = useState<boolean>(true);
   const [isRotatingKeys, setIsRotatingKeys] = useState<boolean>(false);
@@ -39,15 +53,32 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
     message: string;
   } | null>(null);
 
+  const fetchDeliveryLogs = async () => {
+    setIsRefreshingLogs(true);
+    try {
+      const res = await apiClient.get("/webhooks/logs");
+      if (Array.isArray(res.data?.logs)) {
+        setDeliveryLogs(res.data.logs);
+      }
+    } catch {
+      // Non-blocking logs refresh
+    } finally {
+      setIsRefreshingLogs(false);
+    }
+  };
+
   useEffect(() => {
     let active = true;
     const loadConfig = async () => {
       setIsLoadingConfig(true);
       setWebhookResult(null);
       try {
-        const res = await apiClient.get("/webhooks/config");
+        const [configRes, logsRes] = await Promise.all([
+          apiClient.get("/webhooks/config"),
+          apiClient.get("/webhooks/logs").catch(() => null),
+        ]);
         if (!active) return;
-        const { apiKeys, webhookConfig } = res.data || {};
+        const { apiKeys, webhookConfig } = configRes.data || {};
         if (apiKeys) {
           setLiveSecretKey(apiKeys.liveSecretKey);
           setTestPubKey(apiKeys.testPublishableKey);
@@ -55,6 +86,9 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
         if (webhookConfig) {
           setWebhookUrl(webhookConfig.webhookUrl || "");
           setSigningSecret(webhookConfig.signingSecret || "");
+        }
+        if (Array.isArray(logsRes?.data?.logs)) {
+          setDeliveryLogs(logsRes.data.logs);
         }
       } catch (err: unknown) {
         if (!active) return;
@@ -144,6 +178,7 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
       });
     } finally {
       setIsSendingPing(false);
+      fetchDeliveryLogs();
     }
   };
 
@@ -382,6 +417,65 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Recent Webhook Delivery Logs */}
+      <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>Recent Webhook Deliveries</span>
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Automatic &amp; test deliveries for <code className="font-mono">invoice.committed</code> events (last 10).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchDeliveryLogs}
+            disabled={isRefreshingLogs}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLogs ? "animate-spin text-blue-600" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        {deliveryLogs.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50/60 dark:bg-[#1E293B]/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+            No webhook deliveries recorded yet. Save an endpoint URL and click &ldquo;Send Real Test Ping Event&rdquo; or create a new invoice.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            {deliveryLogs.map((log) => (
+              <div
+                key={log.id}
+                className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-white dark:bg-[#0F172A] hover:bg-slate-50/80 dark:hover:bg-[#1E293B]/50 transition-colors"
+              >
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      log.ok
+                        ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
+                        : "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800"
+                    }`}
+                  >
+                    {log.statusCode ? `HTTP ${log.statusCode}` : "FAILED"}
+                  </span>
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{log.event}</span>
+                  <span className="text-slate-500 dark:text-slate-400 truncate max-w-[260px] sm:max-w-md" title={log.targetUrl}>
+                    → {log.targetUrl}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                  <span className="font-medium">{log.latencyMs}ms</span>
+                  <span>{new Date(log.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
