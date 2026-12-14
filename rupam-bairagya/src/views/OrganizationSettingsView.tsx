@@ -629,7 +629,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
                   required
                   value={deleteOrgOtp}
                   onChange={(e) => setDeleteOrgOtp(e.target.value.replace(/\D/g, ""))}
-                  placeholder="123456"
+                  placeholder=""
                   className="w-full text-center tracking-[0.4em] bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold"
                 />
               </div>
