@@ -36,11 +36,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isOpenRef = useRef<boolean>(false);
   const isOpeningRef = useRef<boolean>(false);
 
-  const navItems = [
+  const coreNavItems = [
     { id: "overview", label: "Dashboard Overview", icon: LayoutDashboard },
     { id: "ledger", label: "Invoices & Billing", icon: ReceiptText },
     { id: "tenants", label: "Workspaces & Isolation", icon: Building },
     { id: "analytics", label: "Usage & Quotas", icon: LineChart },
+  ];
+
+  const securityNavItems = [
     { id: "security", label: "Zero-Knowledge RSA", icon: ShieldCheck },
     { id: "apikeys", label: "API Keys & Webhooks", icon: KeyRound },
     { id: "organization", label: "Organization & Account", icon: Settings },
@@ -241,38 +244,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <div className="px-3.5 pb-2 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-            Management
-          </div>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelectView(item.id);
-                  if (isDrawer) {
-                    closeMobileDrawer();
-                  }
-                }}
-                className={`w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm transition-all duration-150 ${isActive
-                  ? "bg-blue-600 text-white shadow-sm font-semibold"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60 font-medium"
+        {[
+          { heading: "Core Ledger", items: coreNavItems },
+          { heading: "Security & Org", items: securityNavItems },
+        ].map((group) => (
+          <div key={group.heading} className="space-y-1">
+            <div className="px-3.5 pb-1.5 text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+              {group.heading}
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectView(item.id);
+                    if (isDrawer) {
+                      closeMobileDrawer();
+                    }
+                  }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 ${
+                    isActive
+                      ? "bg-blue-600/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border-l-2 border-blue-600 dark:border-blue-400 font-semibold shadow-2xs"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-slate-800/60 font-medium"
                   }`}
-              >
-                <Icon
-                  aria-hidden="true"
-                  className={`w-5 h-5 shrink-0 ${isActive ? "text-white" : "text-slate-500 dark:text-slate-400"
+                >
+                  <Icon
+                    aria-hidden="true"
+                    className={`w-4.5 h-4.5 shrink-0 ${
+                      isActive ? "text-blue-600 dark:text-blue-400" : "text-slate-500 dark:text-slate-400"
                     }`}
-                />
-                <span className="text-[13.5px] text-left">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+                  />
+                  <span className="text-[13px] text-left truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </div>
 
       {/* Bottom Area: User Profile & Logout */}

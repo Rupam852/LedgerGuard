@@ -332,7 +332,7 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Ledger Table */}
-        <div className="lg:col-span-2 min-w-0 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl overflow-hidden shadow-sm flex flex-col">
+        <div className="lg:col-span-2 min-w-0 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl overflow-hidden shadow-sm flex flex-col">
           <div>
             {/* Filter & Live Search Toolbar */}
             <div className="p-3 sm:p-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 bg-slate-50/60 dark:bg-[#1E293B]/40">
@@ -392,6 +392,16 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
                         >
                           {inv.status}
                         </span>
+                        {inv.invoiceNumber.startsWith("INV-PAY-") && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold">
+                            ↗ SENT
+                          </span>
+                        )}
+                        {inv.invoiceNumber.startsWith("INV-RCV-") && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 font-semibold">
+                            ↙ RECEIVED
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-600 dark:text-slate-300 break-words">{inv.description}</div>
                       <div className="text-[11px] text-slate-400 dark:text-slate-500 break-all sm:break-words">
