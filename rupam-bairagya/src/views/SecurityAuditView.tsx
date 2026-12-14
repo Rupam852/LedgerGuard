@@ -3,6 +3,19 @@ import { KeyRound, ShieldCheck, CheckCircle2, RefreshCw, ReceiptText, FileCheck,
 import { RsaCryptoHelper, WorkspaceKeyPair } from "../crypto/rsaHelper.js";
 import { Invoice } from "../types/index.js";
 import { PremiumSelect, PremiumSelectOption } from "../components/PremiumSelect.js";
+import { apiClient } from "../services/api.js";
+
+interface AuditLogEntry {
+  _id?: string;
+  eventType: string;
+  transactionId: string;
+  invoiceNumber?: string | null;
+  actorEmail?: string | null;
+  status: string;
+  amountCents?: number;
+  details?: string | null;
+  timestamp: string;
+}
 
 interface SecurityAuditViewProps {
   currentTenant: string;
@@ -22,6 +35,26 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({ currentTen
   const [auditSourcePublicKeyPem, setAuditSourcePublicKeyPem] = useState<string>("");
   const [signedInvoiceCompactPayload, setSignedInvoiceCompactPayload] = useState<string>("");
   const [cryptoError, setCryptoError] = useState<string>("");
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [isLoadingAuditLogs, setIsLoadingAuditLogs] = useState<boolean>(false);
+
+  const fetchAuditLogs = async () => {
+    setIsLoadingAuditLogs(true);
+    try {
+      const res = await apiClient.get("/billing/audit-logs");
+      if (Array.isArray(res.data?.logs)) {
+        setAuditLogs(res.data.logs);
+      }
+    } catch {
+      // Non-blocking audit log fetch
+    } finally {
+      setIsLoadingAuditLogs(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAuditLogs();
+  }, [currentTenant, invoices.length]);
 
   // Load persisted workspace keypair (only generates once per workspace until explicitly rotated)
   useEffect(() => {
@@ -441,6 +474,84 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({ currentTen
             )}
           </div>
         </div>
+      </div>
+
+      {/* Immutable Multi-Document ACID Audit Trail */}
+      <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span>Immutable Multi-Document ACID Audit Trail</span>
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Real-time MongoDB <code className="font-mono">AuditLog</code> events from isolated vault{" "}
+              <code className="font-mono font-semibold text-slate-700 dark:text-slate-300">ledgerguard_tenant_{currentTenant}</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchAuditLogs}
+            disabled={isLoadingAuditLogs}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAuditLogs ? "animate-spin text-blue-600" : ""}`} />
+            <span>Refresh Logs</span>
+          </button>
+        </div>
+
+        {auditLogs.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50/60 dark:bg-[#1E293B]/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700">
+            No ACID audit events recorded in this workspace yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl max-h-80 overflow-y-auto">
+            {auditLogs.map((log, idx) => {
+              const isAbortedOrDeleted = log.eventType === "TRANSACTION_ABORTED" || log.eventType === "INVOICE_DELETED";
+              return (
+                <div
+                  key={log._id || `${log.transactionId}_${idx}`}
+                  className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs bg-white dark:bg-[#0F172A] hover:bg-slate-50/80 dark:hover:bg-[#1E293B]/50 transition-colors"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          isAbortedOrDeleted
+                            ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800"
+                            : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
+                        }`}
+                      >
+                        {log.eventType}
+                      </span>
+                      {log.invoiceNumber && (
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          {log.invoiceNumber}
+                        </span>
+                      )}
+                      {log.actorEmail && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          by {log.actorEmail}
+                        </span>
+                      )}
+                    </div>
+                    {log.details && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
+                        {log.details}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                    <span className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
+                      {log.transactionId}
+                    </span>
+                    <span>{new Date(log.timestamp).toLocaleString()}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
