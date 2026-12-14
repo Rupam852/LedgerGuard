@@ -241,8 +241,8 @@ analyticsRouter.get("/usage", jwtTenantAuthMiddleware, async (_req: Request, res
     const monthlyApiCallsUsed: number = summary.monthlyApiCallsUsed || 0;
 
     const monthlyApiLimit = 1000; // 1,000 API calls per month limit
-    const monthlyStorageLimitMb = 50; // 50 MB database limit per workspace
-    const monthlyStorageLimitKb = monthlyStorageLimitMb * 1024; // 51,200 KB
+    const monthlyStorageLimitMb = 20; // 20 MB database limit per workspace
+    const monthlyStorageLimitKb = monthlyStorageLimitMb * 1024; // 20,480 KB
 
     const monthlyQuotaPercent = Math.min(100, parseFloat(((monthlyApiCallsUsed / monthlyApiLimit) * 100).toFixed(2)));
 
