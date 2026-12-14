@@ -13,8 +13,12 @@ import {
   FileCheck2,
   MapPin,
   AlertTriangle,
+  ArrowLeftRight,
+  X,
+  CheckCircle2,
 } from "lucide-react";
 import { apiClient } from "../services/api.js";
+import { getApiErrorMessage } from "../utils/errors.js";
 import { InvoiceDetailDrawer } from "../components/InvoiceDetailDrawer.js";
 import { RollbackVisualizerModal } from "../components/RollbackVisualizerModal.js";
 import { PremiumSelect } from "../components/PremiumSelect.js";
@@ -58,6 +62,12 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [recentInvoiceNumber, setRecentInvoiceNumber] = useState<string | null>(null);
   const [isRollbackModalOpen, setIsRollbackModalOpen] = useState<boolean>(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
+  const [transferTargetId, setTransferTargetId] = useState<string>("");
+  const [transferAmount, setTransferAmount] = useState<string>("");
+  const [transferDescription, setTransferDescription] = useState<string>("");
+  const [isTransferring, setIsTransferring] = useState<boolean>(false);
+  const [transferResult, setTransferResult] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const [isCharging, setIsCharging] = useState<boolean>(false);
   const [amountInput, setAmountInput] = useState<string>("");
@@ -147,6 +157,46 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
     }
   };
 
+  const handleInterTenantTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferTargetId.trim() || !transferAmount || Number(transferAmount) <= 0) return;
+
+    setIsTransferring(true);
+    setTransferResult(null);
+    try {
+      const amountCents = Math.round(parseFloat(transferAmount) * 100);
+      const res = await apiClient.post("/billing/transfer", {
+        targetTenantId: transferTargetId.trim().toLowerCase(),
+        amountCents,
+        description: transferDescription.trim() || undefined,
+        idempotencyKey: `idem_txfer_${Date.now()}_${Math.random().toString(36).substring(7)}`,
+      });
+
+      const outInvNum = res.data?.transfer?.outgoingInvoice?.invoiceNumber;
+      if (outInvNum) {
+        setRecentInvoiceNumber(outInvNum);
+        setTimeout(() => {
+          setRecentInvoiceNumber((prev) => (prev === outInvNum ? null : prev));
+        }, 2500);
+      }
+
+      setTransferResult({
+        type: "success",
+        message: res.data?.message || `Payment settled to ${transferTargetId.trim()}!`,
+      });
+      setTransferAmount("");
+      setTransferDescription("");
+      onRefresh();
+    } catch (err: unknown) {
+      setTransferResult({
+        type: "error",
+        message: getApiErrorMessage(err, "Inter-tenant transfer failed."),
+      });
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
   const handleExportCsv = () => {
     if (invoices.length === 0) return;
 
@@ -233,6 +283,18 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center xl:justify-end gap-2 shrink-0">
+          <button
+            onClick={() => {
+              setTransferResult(null);
+              setIsTransferModalOpen(true);
+            }}
+            disabled={isSuspended}
+            className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-900 dark:text-indigo-200 font-semibold transition flex items-center gap-1.5 shadow-2xs whitespace-nowrap disabled:opacity-50"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <span>Inter-Tenant Pay</span>
+          </button>
+
           <button
             onClick={() => setIsRollbackModalOpen(true)}
             className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 font-semibold transition flex items-center gap-1.5 shadow-2xs whitespace-nowrap"
@@ -692,6 +754,133 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
         tenantName={currentTenantName}
         onRollbackComplete={onRefresh}
       />
+
+      {/* Inter-Tenant / Org-to-Org Payment Settlement Modal */}
+      {isTransferModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[999] p-4 animate-fade-in">
+          <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full shadow-2xl p-5 space-y-4 animate-pop">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                  <ArrowLeftRight className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Inter-Tenant / Org-to-Org Payment
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Saga two-phase settlement from <strong className="font-mono">{currentTenant}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTransferModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {transferResult && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-medium flex items-start gap-2 ${
+                  transferResult.type === "success"
+                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                    : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+                }`}
+              >
+                {transferResult.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <span>{transferResult.message}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleInterTenantTransfer} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Target Workspace / Tenant ID (Same Org or External Org)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={transferTargetId}
+                  onChange={(e) => setTransferTargetId(e.target.value)}
+                  placeholder="e.g. technova_a1b2 or bristi"
+                  className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-indigo-500 transition"
+                />
+                {tenants.filter((t) => t.tenantId !== currentTenant && t.status === "ACTIVE").length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    <span className="text-[10px] text-slate-400 self-center">Your org:</span>
+                    {tenants
+                      .filter((t) => t.tenantId !== currentTenant && t.status === "ACTIVE")
+                      .map((t) => (
+                        <button
+                          key={t.tenantId}
+                          type="button"
+                          onClick={() => setTransferTargetId(t.tenantId)}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-[10.5px] font-mono text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition"
+                        >
+                          {t.tenantId}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Transfer Amount (₹ Base + 18% GST)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  required
+                  value={transferAmount}
+                  onChange={(e) => setTransferAmount(e.target.value)}
+                  placeholder="5000.00"
+                  className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-indigo-500 transition"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Settlement Description
+                </label>
+                <input
+                  type="text"
+                  value={transferDescription}
+                  onChange={(e) => setTransferDescription(e.target.value)}
+                  placeholder="Cloud Infrastructure & API Settlement"
+                  className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-indigo-500 transition"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsTransferModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={isTransferring}
+                  className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold text-xs transition flex items-center justify-center gap-2 shadow-sm active:scale-95"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  <span>{isTransferring ? "Settling Across DBs..." : "Send Atomic Payment"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
