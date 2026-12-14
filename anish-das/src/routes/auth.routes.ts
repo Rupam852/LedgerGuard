@@ -15,7 +15,7 @@ import { DEFAULT_HOME_STATE, normalizeHomeState } from "../utils/indianGstStates
 import { jwtUserAuthMiddleware } from "../middleware/jwtTenantAuth.js";
 import { getTenantContext } from "../middleware/tenantContext.js";
 import { getErrorMessage } from "../utils/errors.js";
-import { sendVerificationOtpEmail, sendPasswordResetOtpEmail } from "../utils/mailer.js";
+import { sendVerificationOtpEmail, sendPasswordResetOtpEmail, sendOrgDeleteOtpEmail } from "../utils/mailer.js";
 import { ITenantMaster } from "../types/models.js";
 
 export const authRouter = Router();
@@ -942,17 +942,67 @@ authRouter.put("/organization", jwtUserAuthMiddleware, async (req: Request, res:
   }
 });
 
-// Permanently Delete Organization Account + All Its Isolated Tenant Databases
+// Request 6-digit Email OTP before Permanently Deleting Organization Account
+authRouter.post("/organization/request-delete-otp", jwtUserAuthMiddleware, async (_req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const cleanEmail = (ctx.userEmail || "").toLowerCase().trim();
+
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(403).json({
+        error: "DEMO_ACCOUNT_PROTECTED",
+        message: "The built-in demo account cannot be deleted.",
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    const otpRecord: StoredOtpRecord = {
+      otpHash: hashWorkspacePassword(otp),
+      attempts: 0,
+    };
+    await redis.set(`auth:delete-org:otp:${cleanEmail}`, otpRecord, { ex: 600 });
+
+    const mailResult = await sendOrgDeleteOtpEmail({
+      toEmail: cleanEmail,
+      name: user.name,
+      organizationName: user.organizationName,
+      otp,
+    });
+
+    if (!mailResult.sent) {
+      return res.status(503).json({
+        error: "SMTP_NOT_CONFIGURED",
+        message: "Email service is not configured on this server.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: `6-digit account deletion OTP sent to ${cleanEmail}. It expires in 10 minutes.`,
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "DELETE_OTP_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Permanently Delete Organization Account + All Its Isolated Tenant Databases (Requires OTP + Password + DELETE)
 authRouter.delete("/organization", jwtUserAuthMiddleware, async (req: Request, res: Response) => {
   const ctx = getTenantContext();
   const cleanEmail = (ctx.userEmail || "").toLowerCase().trim();
-  const { password, confirmationText } = req.body as {
+  const { password, confirmationText, otp } = req.body as {
     password?: string;
     confirmationText?: string;
+    otp?: string;
   };
 
   if (!password) {
     return res.status(400).json({ error: "PASSWORD_REQUIRED", message: "Account password is required to delete your organization." });
+  }
+
+  if (!otp?.trim() || otp.trim().length < 6) {
+    return res.status(400).json({ error: "OTP_REQUIRED", message: "6-digit Email OTP is required to delete your organization." });
   }
 
   if ((confirmationText || "").trim().toUpperCase() !== "DELETE") {
@@ -979,6 +1029,39 @@ authRouter.delete("/organization", jwtUserAuthMiddleware, async (req: Request, r
         message: "Incorrect account password. Organization deletion aborted.",
       });
     }
+
+    // Verify 6-digit Deletion OTP
+    const otpKey = `auth:delete-org:otp:${cleanEmail}`;
+    const stored = await redis.get<StoredOtpRecord | string>(otpKey);
+    const otpRecord: StoredOtpRecord | null =
+      typeof stored === "string" ? (JSON.parse(stored) as StoredOtpRecord) : stored;
+
+    if (!otpRecord || !otpRecord.otpHash) {
+      return res.status(400).json({
+        error: "OTP_EXPIRED",
+        message: "Deletion OTP expired or not requested. Please click 'Send Deletion OTP' first.",
+      });
+    }
+
+    if (otpRecord.attempts >= 5) {
+      await redis.del(otpKey);
+      return res.status(429).json({
+        error: "OTP_ATTEMPTS_EXCEEDED",
+        message: "Too many incorrect OTP attempts. Please request a new deletion OTP.",
+      });
+    }
+
+    const isOtpValid = verifyWorkspacePassword(otp.trim(), otpRecord.otpHash);
+    if (!isOtpValid) {
+      otpRecord.attempts += 1;
+      await redis.set(otpKey, otpRecord, { ex: 600 });
+      return res.status(401).json({
+        error: "INVALID_OTP",
+        message: `Incorrect deletion OTP. ${5 - otpRecord.attempts} attempt(s) remaining.`,
+      });
+    }
+
+    await redis.del(otpKey);
 
     const orgId = user.organizationId;
     const orgTenants = await TenantMasterModel.find({ organizationId: orgId }).lean();

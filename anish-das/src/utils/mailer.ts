@@ -145,3 +145,36 @@ export async function sendPasswordResetOtpEmail(params: {
     html,
   });
 }
+
+export async function sendOrgDeleteOtpEmail(params: {
+  toEmail: string;
+  name: string;
+  organizationName: string;
+  otp: string;
+}): Promise<{ sent: boolean; provider: string }> {
+  const html = `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #fff1f2; border-radius: 16px; border: 1px solid #fecdd3;">
+      <div style="background: #881337; color: #ffffff; padding: 18px 22px; border-radius: 12px; margin-bottom: 20px;">
+        <h2 style="margin: 0; font-size: 18px; letter-spacing: -0.02em;">LedgerGuard Security Alert</h2>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #fda4af;">Permanent Organization Deletion Verification</p>
+      </div>
+      <p style="color: #0f172a; font-size: 14px; margin: 0 0 12px;">Hi <strong>${params.name}</strong>,</p>
+      <p style="color: #334155; font-size: 13px; line-height: 1.6; margin: 0 0 18px;">
+        A request was made to permanently delete organization <strong>${params.organizationName}</strong> and all its isolated tenant databases. Enter the 6-digit OTP below to confirm deletion:
+      </p>
+      <div style="background: #ffffff; border: 2px dashed #e11d48; border-radius: 12px; padding: 16px; text-align: center; margin-bottom: 18px;">
+        <span style="font-family: monospace; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #be123c;">${params.otp}</span>
+      </div>
+      <p style="color: #64748b; font-size: 12px; margin: 0;">
+        This code expires in <strong>10 minutes</strong>. If you did not initiate this deletion, change your password immediately.
+      </p>
+    </div>
+  `;
+
+  return dispatchEmail({
+    toEmail: params.toEmail,
+    subject: `${params.otp} is your LedgerGuard account deletion OTP`,
+    text: `Hi ${params.name}, your OTP to permanently delete ${params.organizationName} is ${params.otp}. It expires in 10 minutes.`,
+    html,
+  });
+}
