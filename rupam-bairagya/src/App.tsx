@@ -503,7 +503,7 @@ export function App() {
               id="main-content"
               className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50/70 dark:bg-[#0B0F17]/95 transition-colors duration-200"
             >
-              <div className="max-w-6xl mx-auto">
+              <div key={currentView} className="max-w-6xl mx-auto animate-fade-in">
                 {currentView === "overview" && (
                   <DashboardOverview
                     currentTenant={currentTenant}

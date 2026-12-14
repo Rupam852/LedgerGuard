@@ -13,6 +13,9 @@ import {
 } from "lucide-react";
 import { UsageMetrics, Tenant, FleetClusterData } from "../types/index.js";
 import { apiClient } from "../services/api.js";
+import { Button } from "../components/ui/button.js";
+import { Card, CardHeader, CardTitle } from "../components/ui/card.js";
+import { Badge } from "../components/ui/badge.js";
 
 interface DashboardOverviewProps {
   currentTenant: string;
@@ -131,28 +134,22 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* Top Header */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-4">
         <div className="min-w-0 xl:flex-1">
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">Enterprise Multi-Workspace Executive Summary</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h1 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">Enterprise Multi-Workspace Executive Summary</h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
             Active Workspace Context:{" "}
             <span className="text-blue-600 dark:text-blue-400 font-semibold">{currentTenant || "default"}</span>
           </p>
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center xl:justify-end gap-2 shrink-0">
-          <button
-            onClick={onOpenTenants}
-            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-[#1E293B] text-xs text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800 font-medium whitespace-nowrap"
-          >
+          <Button variant="outline" size="sm" onClick={onOpenTenants}>
             <Layers className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span>Manage Workspaces</span>
-          </button>
-          <button
-            onClick={onOpenLedger}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white transition flex items-center gap-1.5 shadow-sm active:scale-95 whitespace-nowrap"
-          >
+          </Button>
+          <Button variant="default" size="sm" onClick={onOpenLedger} className="font-semibold">
             <span>View Invoices & Billing</span>
             <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -161,16 +158,20 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         {cards.map((c, i) => {
           const Icon = c.icon;
           return (
-            <div key={i} className="p-4 rounded-xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-2">
+            <Card
+              key={i}
+              style={{ animationDelay: `${i * 55}ms` }}
+              className="rounded-xl p-4 space-y-2 animate-slide-up transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 dark:hover:border-slate-700"
+            >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">{c.title}</span>
+                <span className="text-xs text-muted-foreground font-medium">{c.title}</span>
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center border shrink-0 ${c.bg} dark:bg-opacity-20`}>
                   <Icon className={`w-4 h-4 ${c.color}`} />
                 </div>
               </div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight tabular-nums">{c.value}</div>
-              <div className="text-[11px] text-slate-400 dark:text-slate-400 font-medium truncate">{c.subtitle}</div>
-            </div>
+              <div className="text-2xl font-bold text-card-foreground tracking-tight tabular-nums">{c.value}</div>
+              <div className="text-[11px] text-muted-foreground font-medium truncate">{c.subtitle}</div>
+            </Card>
           );
         })}
       </div>
@@ -178,55 +179,55 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* Lower Section: Concurrency Guard + Dual-Scope Resource Quota Card */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Left 2 Cols: Concurrency & Isolation Guard */}
-        <div className="lg:col-span-2 min-w-0 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Database Isolation & Concurrency Guard Status</h3>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 font-medium shrink-0">
+        <Card className="lg:col-span-2 min-w-0 p-4 sm:p-5 space-y-4">
+          <CardHeader>
+            <CardTitle>Database Isolation & Concurrency Guard Status</CardTitle>
+            <Badge variant="success" className="text-[10px] px-2 py-0.5 font-medium shrink-0">
               AUDIT COMPLIANT
-            </span>
-          </div>
+            </Badge>
+          </CardHeader>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-2">
-            <div className="p-3.5 bg-slate-50 dark:bg-[#1E293B]/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-1">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Context-Switching Latency</div>
+            <div className="p-3.5 bg-muted/60 rounded-xl border border-border space-y-1">
+              <div className="text-[11px] text-muted-foreground font-medium">Context-Switching Latency</div>
               <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">0.34 ms</div>
-              <div className="text-[10px] text-slate-400 dark:text-slate-400">Benchmark Target: &lt;5.0ms</div>
+              <div className="text-[10px] text-muted-foreground">Benchmark Target: &lt;5.0ms</div>
             </div>
 
-            <div className="p-3.5 bg-slate-50 dark:bg-[#1E293B]/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-1">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Redlock Contention Rejection</div>
+            <div className="p-3.5 bg-muted/60 rounded-xl border border-border space-y-1">
+              <div className="text-[11px] text-muted-foreground font-medium">Redlock Contention Rejection</div>
               <div className="text-lg font-bold text-blue-600 dark:text-blue-400">100% Safe</div>
-              <div className="text-[10px] text-slate-400 dark:text-slate-400">Double-Checked Locking</div>
+              <div className="text-[10px] text-muted-foreground">Double-Checked Locking</div>
             </div>
 
-            <div className="p-3.5 bg-slate-50 dark:bg-[#1E293B]/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-1">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Workspace Isolation</div>
+            <div className="p-3.5 bg-muted/60 rounded-xl border border-border space-y-1">
+              <div className="text-[11px] text-muted-foreground font-medium">Workspace Isolation</div>
               <div className="text-lg font-bold text-purple-600 dark:text-purple-400">100% Isolated</div>
-              <div className="text-[10px] text-slate-400 dark:text-slate-400">Dedicated Physical Vaults</div>
+              <div className="text-[10px] text-muted-foreground">Dedicated Physical Vaults</div>
             </div>
           </div>
 
           {/* Architecture explainer card */}
-          <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/50 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-300">
+          <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/50 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-muted-foreground">
             <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
               <Database className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 sm:mt-0" />
               <div className="leading-relaxed">
-                <strong className="text-slate-900 dark:text-slate-100 font-semibold">Physical Isolation Pattern:</strong> Every client workspace operates on its own dedicated database vault.
+                <strong className="text-foreground font-semibold">Physical Isolation Pattern:</strong> Every client workspace operates on its own dedicated database vault.
               </div>
             </div>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-blue-100/90 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-300/80 dark:border-blue-700/50 text-[11px] font-semibold whitespace-nowrap shrink-0 self-start sm:self-center shadow-xs">
+            <Badge variant="info" className="py-1 shrink-0 self-start sm:self-center shadow-xs">
               ✓ Zero Shared Rows
-            </span>
+            </Badge>
           </div>
-        </div>
+        </Card>
 
         {/* Right Col: Resource Quota with Interactive Toggle Switch */}
-        <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-4">
+        <Card className="min-w-0 p-4 sm:p-5 space-y-4">
           {/* Header with Title and Modern Toggle Switch */}
-          <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-2 pb-2 border-b border-border">
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Resource Quota</h3>
-              <p className="text-[11px] text-slate-400 dark:text-slate-400 truncate">
+              <CardTitle>Resource Quota</CardTitle>
+              <p className="text-[11px] text-muted-foreground truncate">
                 {quotaScope === "TENANT" ? "Your Workspace Limit" : "Cluster Telemetry (View Only)"}
               </p>
             </div>
@@ -234,7 +235,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             {/* Toggle Switch Component */}
             <div className="flex items-center gap-1.5 shrink-0">
               <span
-                className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "TENANT" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-slate-400 dark:text-slate-500"
+                className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "TENANT" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground"
                   }`}
                 onClick={() => setQuotaScope("TENANT")}
               >
@@ -245,9 +246,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 type="button"
                 role="switch"
                 aria-checked={quotaScope === "CLUSTER"}
+                aria-label="Toggle between Workspace Quota and Global Fleet"
                 onClick={() => setQuotaScope(quotaScope === "TENANT" ? "CLUSTER" : "TENANT")}
                 title="Toggle between Workspace Quota and Global Fleet"
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${quotaScope === "CLUSTER" ? "bg-blue-600" : "bg-slate-300 dark:bg-slate-700"
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${quotaScope === "CLUSTER" ? "bg-blue-600" : "bg-slate-300 dark:bg-slate-700"
                   }`}
               >
                 <span
@@ -257,7 +259,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               </button>
 
               <span
-                className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "CLUSTER" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-slate-400 dark:text-slate-500"
+                className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "CLUSTER" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground"
                   }`}
                 onClick={() => setQuotaScope("CLUSTER")}
               >
@@ -265,14 +267,17 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               </span>
 
               {quotaScope === "CLUSTER" && (
-                <button
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={handleRefreshFleet}
                   disabled={isLoadingFleet}
                   title="Refresh cluster metrics"
-                  className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition ml-0.5"
+                  aria-label="Refresh cluster metrics"
+                  className="ml-0.5"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoadingFleet ? "animate-spin text-blue-600" : ""}`} />
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -283,36 +288,36 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               {/* API Capacity */}
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">Monthly API Calls</span>
-                  <span className="text-slate-900 dark:text-slate-100 font-bold tabular-nums">
+                  <span className="text-muted-foreground font-medium">Monthly API Calls</span>
+                  <span className="text-foreground font-bold tabular-nums">
                     {invoicesCount} / {WORKSPACE_API_LIMIT.toLocaleString()} tx
                   </span>
                 </div>
-                <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     style={{
                       width: `${Math.min(100, Math.max(3, (invoicesCount / WORKSPACE_API_LIMIT) * 100))}%`,
                     }}
-                    className="h-full bg-blue-600 rounded-full"
+                    className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
                   ></div>
                 </div>
                 <div className="flex justify-between items-center text-[10.5px] mt-1.5">
                   <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
                     {workspaceRemainingTx.toLocaleString()} tx remaining
                   </span>
-                  <span className="text-slate-400 font-medium">Resets 1st of month</span>
+                  <span className="text-muted-foreground font-medium">Resets 1st of month</span>
                 </div>
               </div>
 
               {/* Database Storage */}
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">Database Storage</span>
-                  <span className="text-slate-900 dark:text-slate-100 font-bold tabular-nums">
+                  <span className="text-muted-foreground font-medium">Database Storage</span>
+                  <span className="text-foreground font-bold tabular-nums">
                     {workspaceStorageKbUsed} KB / {WORKSPACE_STORAGE_LIMIT_MB} MB
                   </span>
                 </div>
-                <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     style={{
                       width: `${Math.min(
@@ -320,21 +325,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                         Math.max(2, (workspaceStorageKbUsed / (WORKSPACE_STORAGE_LIMIT_MB * 1024)) * 100)
                       )}%`,
                     }}
-                    className="h-full bg-emerald-500 rounded-full"
+                    className="h-full bg-emerald-500 rounded-full transition-all duration-500 ease-out"
                   ></div>
                 </div>
                 <div className="flex justify-between items-center text-[10.5px] mt-1.5">
                   <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
                     {workspaceRemainingMb} MB remaining
                   </span>
-                  <span className="text-slate-400 font-medium">Isolated DB</span>
+                  <span className="text-muted-foreground font-medium">Isolated DB</span>
                 </div>
               </div>
 
               {/* Company & Dedicated Database Namespace Badge */}
-              <div className="p-3 bg-slate-50 dark:bg-[#1E293B]/60 rounded-xl border border-slate-200 dark:border-slate-700/80 text-[11px] text-slate-600 dark:text-slate-300 space-y-2">
+              <div className="p-3 bg-muted/60 rounded-xl border border-border text-[11px] text-muted-foreground space-y-2">
                 <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-1">
-                  <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-medium shrink-0">
+                  <span className="flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
                     <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                     <span>Company Name:</span>
                   </span>
@@ -342,12 +347,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     {companyName}
                   </strong>
                 </div>
-                <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-1 text-[10.5px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60">
-                  <span className="flex items-center gap-1.5 text-slate-400 dark:text-slate-400 font-medium shrink-0">
-                    <Database className="w-3.5 h-3.5 text-slate-400" />
+                <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-1 text-[10.5px] pt-1.5 border-t border-border">
+                  <span className="flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+                    <Database className="w-3.5 h-3.5 text-muted-foreground" />
                     <span>Database Namespace:</span>
                   </span>
-                  <span className="font-mono text-slate-700 dark:text-slate-200 font-semibold bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 shadow-2xs break-all min-w-0" title={dbNamespace}>
+                  <span className="font-mono text-foreground font-semibold bg-card px-2 py-0.5 rounded border border-border shadow-2xs break-all min-w-0" title={dbNamespace}>
                     {dbNamespace}
                   </span>
                 </div>
@@ -359,12 +364,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               {/* Cluster API Calls */}
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">Global Cluster Transactions</span>
-                  <span className="text-slate-900 dark:text-slate-100 font-bold tabular-nums">
+                  <span className="text-muted-foreground font-medium">Global Cluster Transactions</span>
+                  <span className="text-foreground font-bold tabular-nums">
                     {totalClusterTx.toLocaleString()} / {CLUSTER_API_CAPACITY.toLocaleString()} tx
                   </span>
                 </div>
-                <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     style={{
                       width: `${Math.min(
@@ -372,26 +377,26 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                         Math.max(3, (totalClusterTx / CLUSTER_API_CAPACITY) * 100)
                       )}%`,
                     }}
-                    className="h-full bg-indigo-600 rounded-full"
+                    className="h-full bg-indigo-600 rounded-full transition-all duration-500 ease-out"
                   ></div>
                 </div>
                 <div className="flex justify-between items-center text-[10.5px] mt-1.5">
                   <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
                     {clusterRemainingTx.toLocaleString()} tx remaining in cluster
                   </span>
-                  <span className="text-slate-400 font-medium">All Tenants Total</span>
+                  <span className="text-muted-foreground font-medium">All Tenants Total</span>
                 </div>
               </div>
 
               {/* Global Atlas Storage */}
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-600 dark:text-slate-300 font-medium">Total Vault Cluster Size</span>
-                  <span className="text-slate-900 dark:text-slate-100 font-bold tabular-nums">
+                  <span className="text-muted-foreground font-medium">Total Vault Cluster Size</span>
+                  <span className="text-foreground font-bold tabular-nums">
                     {clusterStorageKbUsed} KB / {clusterCapacityMb} MB
                   </span>
                 </div>
-                <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     style={{
                       width: `${Math.min(
@@ -399,14 +404,14 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                         Math.max(2, fleetData?.clusterStorageUsedPercent ?? 0.02)
                       )}%`,
                     }}
-                    className="h-full bg-emerald-500 rounded-full"
+                    className="h-full bg-emerald-500 rounded-full transition-all duration-500 ease-out"
                   ></div>
                 </div>
                 <div className="flex justify-between items-center text-[10.5px] mt-1.5">
                   <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
                     {clusterRemainingMb} MB remaining in cluster
                   </span>
-                  <span className="text-slate-400 font-medium">{fleetData?.totalDatabases ?? 3} Active DBs</span>
+                  <span className="text-muted-foreground font-medium">{fleetData?.totalDatabases ?? 3} Active DBs</span>
                 </div>
               </div>
 
@@ -426,7 +431,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               </div>
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </div>
   );
