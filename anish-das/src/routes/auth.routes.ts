@@ -109,6 +109,13 @@ authRouter.post("/register", async (req: Request, res: Response) => {
       otp,
     });
 
+    if (!mailResult.sent) {
+      return res.status(503).json({
+        error: "SMTP_NOT_CONFIGURED",
+        message: "Email service (SMTP_USER / SMTP_PASS) is not configured on this server. Please configure SMTP environment variables.",
+      });
+    }
+
     return res.status(201).json({
       success: true,
       requiresVerification: true,
@@ -149,12 +156,19 @@ authRouter.post("/resend-otp", async (req: Request, res: Response) => {
     };
     await redis.set(`auth:verify:otp:${cleanEmail}`, otpRecord, { ex: 600 });
 
-    await sendVerificationOtpEmail({
+    const mailResult = await sendVerificationOtpEmail({
       toEmail: cleanEmail,
       name: user.name,
       organizationName: user.organizationName,
       otp,
     });
+
+    if (!mailResult.sent) {
+      return res.status(503).json({
+        error: "SMTP_NOT_CONFIGURED",
+        message: "Email service (SMTP_USER / SMTP_PASS) is not configured on this server.",
+      });
+    }
 
     return res.json({
       success: true,
@@ -311,11 +325,18 @@ authRouter.post("/forgot-password-otp", async (req: Request, res: Response) => {
     };
     await redis.set(`auth:reset:otp:${cleanEmail}`, otpRecord, { ex: 600 });
 
-    await sendPasswordResetOtpEmail({
+    const mailResult = await sendPasswordResetOtpEmail({
       toEmail: cleanEmail,
       name: user?.name || "Organization Admin",
       otp,
     });
+
+    if (!mailResult.sent) {
+      return res.status(503).json({
+        error: "SMTP_NOT_CONFIGURED",
+        message: "Email service (SMTP_USER / SMTP_PASS) is not configured on this server.",
+      });
+    }
 
     return res.json({
       success: true,
