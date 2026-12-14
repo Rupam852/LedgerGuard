@@ -443,7 +443,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
         {/* ======================================================== */}
         {/* LEFT PART: Project Icon & Core Architecture Showcase     */}
         {/* ======================================================== */}
-        <div className="order-2 lg:order-1 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-5 sm:p-8 text-white flex flex-col justify-between relative overflow-hidden select-none border-t lg:border-t-0 lg:border-r border-slate-800">
+        <div className="order-2 lg:order-1 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-5 sm:p-8 text-white flex flex-col justify-between relative z-10 overflow-hidden select-none border-t lg:border-t-0 lg:border-r border-slate-800">
           {/* Subtle ambient lighting glows */}
           <div className="absolute -top-24 -left-24 w-72 h-72 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
@@ -541,7 +541,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
         {/* ======================================================== */}
         {/* RIGHT PART: Login & Reset Password Forms                 */}
         {/* ======================================================== */}
-        <div className="order-1 lg:order-2 p-5 sm:p-8 lg:p-9 flex flex-col justify-between bg-white dark:bg-[#0F172A] relative transition-colors duration-150">
+        <div className="order-1 lg:order-2 p-5 sm:p-8 lg:p-9 flex flex-col justify-between bg-white dark:bg-[#0F172A] relative z-20 transition-colors duration-150">
           <div className="w-full max-w-[360px] mx-auto">
             {/* Error & Success Notification Banners */}
             {errorMsg && (
