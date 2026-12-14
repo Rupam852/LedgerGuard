@@ -123,9 +123,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     },
   ];
 
-  // Workspace Calculations (User specified: 2,000 monthly tx, 50MB storage limit)
-  const WORKSPACE_API_LIMIT = 2000;
-  const WORKSPACE_STORAGE_LIMIT_MB = 50;
+  // Workspace Calculations (1,000 monthly tx, 20MB storage limit)
+  const WORKSPACE_API_LIMIT = 1000;
+  const WORKSPACE_STORAGE_LIMIT_MB = 20;
   const workspaceStorageKbUsed = invoicesCount * 16;
   const workspaceRemainingTx = Math.max(0, WORKSPACE_API_LIMIT - invoicesCount);
   const workspaceRemainingMb = Math.max(
@@ -308,7 +308,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             )}
           </div>
 
-          {/* Scope 1: Active Workspace Quota (Where user actually consumes their 2,000 limit & 50MB) */}
+          {/* Scope 1: Active Workspace Quota (Where user actually consumes their 1,000 limit & 20MB) */}
           {quotaScope === "TENANT" ? (
             <div className="space-y-4 pt-1 animate-fade-in">
               {/* API Capacity */}
@@ -448,7 +448,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                   <span>Global Telemetry (View Only)</span>
                 </div>
                 <p className="text-[10.5px] text-amber-700/90 dark:text-amber-300/80 leading-relaxed">
-                  Your workspace operations are governed strictly by your <strong>2,000 tx/month</strong> and <strong>50 MB</strong> quota. This global cluster pool is for infrastructure observability only.
+                  Your workspace operations are governed strictly by your <strong>1,000 tx/month</strong> and <strong>20 MB</strong> quota. This global cluster pool is for infrastructure observability only.
                 </p>
                 <div className="pt-1 border-t border-amber-200/50 dark:border-amber-800/50 flex justify-between text-[10px] text-amber-800 dark:text-amber-300 font-medium">
                   <span>Your Contribution:</span>

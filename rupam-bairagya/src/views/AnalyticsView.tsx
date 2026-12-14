@@ -229,7 +229,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
 
   // Chart.js: Quota Expenditure Doughnut Configuration
   const quotaUsed = data?.metrics?.apiCallCount ?? invoices.length;
-  const quotaLimit = 2000;
+  const quotaLimit = 1000;
   const quotaRemaining = Math.max(0, quotaLimit - quotaUsed);
 
   // Provide a minimum visual slice (8% of ring) so consumed quota is clearly visible on the donut
@@ -369,10 +369,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
           </div>
           <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight tabular-nums">
             {data?.metrics?.storageKbUsed || invoices.length * 16} KB
-            <span className="text-xs font-normal text-slate-400 dark:text-slate-500 ml-1.5">/ 50 MB</span>
+            <span className="text-xs font-normal text-slate-400 dark:text-slate-500 ml-1.5">/ 20 MB</span>
           </div>
           <div className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
-            Dedicated Workspace Limit: 50 MB
+            Dedicated Workspace Limit: 20 MB
           </div>
         </div>
       </div>
@@ -421,7 +421,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
               <Doughnut data={doughnutData} options={doughnutOptions} />
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none pb-4">
                 <span className="text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">{quotaUsed}</span>
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">of 2,000 tx</span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">of 1,000 tx</span>
               </div>
             </div>
           </div>
@@ -430,13 +430,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
             <div className="flex justify-between items-center text-xs">
               <span className="text-slate-600 dark:text-slate-300 font-semibold">Monthly Quota:</span>
               <span className="font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                {quotaUsed} / 2,000 tx
+                {quotaUsed} / 1,000 tx
               </span>
             </div>
             <div className="h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
               <div
                 style={{
-                  width: `${Math.min(100, Math.max(quotaUsed > 0 ? 3 : 0, (quotaUsed / 2000) * 100))}%`,
+                  width: `${Math.min(100, Math.max(quotaUsed > 0 ? 3 : 0, (quotaUsed / 1000) * 100))}%`,
                 }}
                 className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
               ></div>
