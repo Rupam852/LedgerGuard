@@ -5,6 +5,7 @@ import { tenantContextMiddleware } from "./middleware/tenantContext.js";
 import { jwtTenantAuthMiddleware, jwtUserAuthMiddleware, requireWriteRoleMiddleware } from "./middleware/jwtTenantAuth.js";
 import { cryptoVerifierMiddleware, CryptoVerifiedRequest } from "./middleware/cryptoVerifier.js";
 import { createRateLimiter } from "./middleware/rateLimiter.js";
+import { getErrorMessage } from "./utils/errors.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { tenantsRouter } from "./routes/tenants.routes.js";
 import { billingRouter } from "./routes/billing.routes.js";
@@ -63,6 +64,12 @@ const authRateLimiter = createRateLimiter({
   windowSeconds: 60,
 });
 
+const publicRateLimiter = createRateLimiter({
+  prefix: "public",
+  maxRequests: 60,
+  windowSeconds: 60,
+});
+
 // Route mounts with JWT Tenant Auth, RBAC, Rate Limiting & Zero-Knowledge RSA Signature guards (supports both /api/v1 and root prefixes)
 app.use("/api/v1/auth", authRateLimiter, authRouter);
 app.use("/auth", authRateLimiter, authRouter);
@@ -70,6 +77,8 @@ app.use("/auth", authRateLimiter, authRouter);
 app.use("/api/v1/tenants", jwtUserAuthMiddleware, requireWriteRoleMiddleware, tenantsRouter);
 app.use("/tenants", jwtUserAuthMiddleware, requireWriteRoleMiddleware, tenantsRouter);
 
+app.use("/api/v1/billing/public", publicRateLimiter);
+app.use("/billing/public", publicRateLimiter);
 app.use("/api/v1/billing", billingJwtGuard, requireWriteRoleMiddleware, cryptoVerifierMiddleware, billingRouter);
 app.use("/billing", billingJwtGuard, requireWriteRoleMiddleware, cryptoVerifierMiddleware, billingRouter);
 
@@ -86,4 +95,28 @@ app.use("/api/v1/ping", healthRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: "NOT_FOUND", path: req.path });
+});
+
+// Global JSON Error Handler (prevents raw HTML stack traces on malformed JSON, CORS, or unexpected errors)
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const errObj = err as { type?: string; status?: number; message?: string };
+  if (errObj?.type === "entity.parse.failed" || errObj instanceof SyntaxError) {
+    return res.status(400).json({
+      error: "INVALID_JSON_PAYLOAD",
+      message: "Malformed JSON request body.",
+    });
+  }
+
+  if (errObj?.message?.includes("CORS policy")) {
+    return res.status(403).json({
+      error: "CORS_FORBIDDEN",
+      message: errObj.message,
+    });
+  }
+
+  const status = typeof errObj?.status === "number" && errObj.status >= 400 ? errObj.status : 500;
+  return res.status(status).json({
+    error: status === 500 ? "INTERNAL_SERVER_ERROR" : "REQUEST_ERROR",
+    message: getErrorMessage(err),
+  });
 });
