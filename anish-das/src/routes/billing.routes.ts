@@ -378,7 +378,7 @@ billingRouter.post("/charge", async (req: Request, res: Response) => {
       const tenantConn = await getTenantDb(tenantId);
       const { InvoiceModel, AuditLogModel } = getTenantModels(tenantConn);
 
-      const MONTHLY_API_LIMIT = 2000;
+      const MONTHLY_API_LIMIT = 1000;
       let existingInDb: ITenantInvoice | null = null;
       let createdInvoice: ITenantInvoice | null = null;
       let quotaMonthlyCount: number | null = null;

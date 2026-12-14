@@ -240,7 +240,7 @@ analyticsRouter.get("/usage", jwtTenantAuthMiddleware, async (_req: Request, res
     const rollbacksCount: number = summary.rollbacksHandled || 0;
     const monthlyApiCallsUsed: number = summary.monthlyApiCallsUsed || 0;
 
-    const monthlyApiLimit = 2000; // 2,000 API calls per month limit
+    const monthlyApiLimit = 1000; // 1,000 API calls per month limit
     const monthlyStorageLimitMb = 50; // 50 MB database limit per workspace
     const monthlyStorageLimitKb = monthlyStorageLimitMb * 1024; // 51,200 KB
 
