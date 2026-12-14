@@ -381,14 +381,16 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
                     </button>
                     <button
                       type="button"
+                      disabled={tenants.length <= 1}
                       onClick={() => {
                         setDeletingTenant(t);
                         setDeleteTenantPwd("");
                       }}
-                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-xs font-medium text-rose-700 dark:text-rose-300 transition flex items-center gap-1"
+                      title={tenants.length <= 1 ? "At least 1 workspace must remain in your organization" : "Remove workspace"}
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-rose-700 dark:text-rose-300 transition flex items-center gap-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Remove</span>
+                      <span>{tenants.length <= 1 ? "Locked (1 Min)" : "Remove"}</span>
                     </button>
                   </div>
                 </div>
