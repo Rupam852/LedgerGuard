@@ -112,6 +112,21 @@ tenantsRouter.post("/provision", async (req: Request, res: Response) => {
         ? ctx.organizationId
         : "org_acme_corp";
 
+    const MAX_TENANTS_PER_ORG = 5;
+    const orgFilter =
+      orgId === "org_acme_corp"
+        ? { $or: [{ organizationId: "org_acme_corp" }, { organizationId: { $exists: false } }] }
+        : { organizationId: orgId };
+    const currentOrgTenantCount = await TenantMasterModel.countDocuments(orgFilter);
+
+    if (currentOrgTenantCount >= MAX_TENANTS_PER_ORG) {
+      return res.status(403).json({
+        error: "WORKSPACE_LIMIT_REACHED",
+        message: `Your organization has reached the maximum limit of ${MAX_TENANTS_PER_ORG} workspaces.`,
+        maxWorkspaces: MAX_TENANTS_PER_ORG,
+      });
+    }
+
     const newTenant = await TenantMasterModel.create({
       tenantId: cleanId,
       name: name.trim(),
