@@ -17,6 +17,8 @@ import {
   Zap,
   Database,
   MapPin,
+  User,
+  RefreshCw,
 } from "lucide-react";
 import { apiClient } from "../services/api.js";
 import { ThemeToggle } from "../components/ThemeToggle.js";
@@ -31,8 +33,23 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPublicVerification }) => {
-  // Navigation Flow: "LOGIN" | "RESET_PASSWORD" | "SELECT_WORKSPACE" | "CREATE_WORKSPACE"
-  const [authStep, setAuthStep] = useState<"LOGIN" | "RESET_PASSWORD" | "SELECT_WORKSPACE" | "CREATE_WORKSPACE">("LOGIN");
+  // Navigation Flow: "LOGIN" | "REGISTER" | "VERIFY_EMAIL" | "RESET_PASSWORD" | "SELECT_WORKSPACE" | "CREATE_WORKSPACE"
+  const [authStep, setAuthStep] = useState<
+    "LOGIN" | "REGISTER" | "VERIFY_EMAIL" | "RESET_PASSWORD" | "SELECT_WORKSPACE" | "CREATE_WORKSPACE"
+  >("LOGIN");
+
+  // B2B Organization Registration & OTP Verification State
+  const [regName, setRegName] = useState<string>("");
+  const [regEmail, setRegEmail] = useState<string>("");
+  const [regPassword, setRegPassword] = useState<string>("");
+  const [regOrgName, setRegOrgName] = useState<string>("");
+  const [regHomeState, setRegHomeState] = useState<string>("");
+  const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
+  const [verifyEmailAddress, setVerifyEmailAddress] = useState<string>("");
+  const [verifyOtp, setVerifyOtp] = useState<string>("");
+  const [isRegistering, setIsRegistering] = useState<boolean>(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const [isResendingOtp, setIsResendingOtp] = useState<boolean>(false);
 
   // Credentials (EMPTY by default; populated when clicking 'Quick Fill')
   const [email, setEmail] = useState<string>("");
@@ -120,9 +137,94 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
         return;
       }
     } catch (err: unknown) {
+      const errData = (err as { response?: { data?: { requiresVerification?: boolean; email?: string } } })?.response?.data;
+      if (errData?.requiresVerification) {
+        setVerifyEmailAddress(errData.email || email.trim().toLowerCase());
+        setVerifyOtp("");
+        setAuthStep("VERIFY_EMAIL");
+      }
       setErrorMsg(getApiErrorMessage(err, "Authentication failed. Please check credentials."));
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // B2B Organization Registration Handler
+  const handleRegisterOrganization = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    if (!regName.trim() || !regEmail.trim() || !regOrgName.trim() || !regPassword) {
+      setErrorMsg("Full Name, Work Email, Organization Name, and Password are required.");
+      return;
+    }
+    if (regPassword.length < 6) {
+      setErrorMsg("Password must be at least 6 characters long.");
+      return;
+    }
+
+    setIsRegistering(true);
+    try {
+      const res = await apiClient.post("/auth/register", {
+        name: regName.trim(),
+        email: regEmail.trim(),
+        password: regPassword,
+        organizationName: regOrgName.trim(),
+        homeState: regHomeState || undefined,
+      });
+      setVerifyEmailAddress(res.data?.email || regEmail.trim().toLowerCase());
+      setVerifyOtp("");
+      setSuccessMsg(res.data?.message || "Verification code sent to your work email.");
+      setAuthStep("VERIFY_EMAIL");
+    } catch (err: unknown) {
+      setErrorMsg(getApiErrorMessage(err, "Registration failed. Please check your details."));
+    } finally {
+      setIsRegistering(false);
+    }
+  };
+
+  // Verify 6-Digit Email OTP & Auto-Launch Organization Workspace
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    if (!verifyOtp.trim() || verifyOtp.trim().length < 6) {
+      setErrorMsg("Please enter the 6-digit verification code sent to your email.");
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    try {
+      const res = await apiClient.post("/auth/verify-email", {
+        email: verifyEmailAddress,
+        otp: verifyOtp.trim(),
+      });
+      if (res.data?.token && res.data?.activeWorkspace) {
+        localStorage.setItem("ledgerguard_auth_token", res.data.token);
+        localStorage.setItem("ledgerguard_active_tenant", res.data.activeWorkspace.tenantId);
+        localStorage.setItem("ledgerguard_user", JSON.stringify(res.data.user));
+        onLoginSuccess(res.data.user, res.data.activeWorkspace.tenantId);
+      }
+    } catch (err: unknown) {
+      setErrorMsg(getApiErrorMessage(err, "OTP verification failed. Please try again."));
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setErrorMsg("");
+    setSuccessMsg("");
+    setIsResendingOtp(true);
+    try {
+      const res = await apiClient.post("/auth/resend-otp", { email: verifyEmailAddress });
+      setSuccessMsg(res.data?.message || "A new verification code has been sent to your email.");
+    } catch (err: unknown) {
+      setErrorMsg(getApiErrorMessage(err, "Failed to resend verification code."));
+    } finally {
+      setIsResendingOtp(false);
     }
   };
 
@@ -391,33 +493,60 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
             {/* ======================================================== */}
             {authStep === "LOGIN" && (
               <div className="space-y-5 animate-fade-in">
+                <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg("");
+                      setSuccessMsg("");
+                      setAuthStep("LOGIN");
+                    }}
+                    className="py-2 rounded-lg bg-white dark:bg-[#0F172A] text-slate-900 dark:text-white shadow-2xs transition"
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg("");
+                      setSuccessMsg("");
+                      setAuthStep("REGISTER");
+                    }}
+                    className="py-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition"
+                  >
+                    Register Org
+                  </button>
+                </div>
+
                 <div>
                   <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Sign in to LedgerGuard</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Enter your authorized work email and password to access your enterprise ledger.
+                    Enter your authorized work email and password to access your organization ledger.
                   </p>
                 </div>
 
-                {/* Quick 1-Click Fill Pill for Demo */}
-                <div className="p-3 bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/50 rounded-2xl flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                      <Sparkles className="w-4 h-4" />
+                {/* Quick 1-Click Fill Pill (Development / Sandbox Only) */}
+                {(import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_LOGIN === "true") && (
+                  <div className="p-3 bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/50 rounded-2xl flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Admin Demo Credentials</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono">admin@acme.com • admin123</div>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">Admin Demo Credentials</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono">admin@acme.com • admin123</div>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={handleQuickFillAdmin}
-                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-blue-300 dark:border-blue-700 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-blue-700 dark:text-blue-300 text-xs font-semibold transition shadow-2xs shrink-0"
-                  >
-                    Quick Fill
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={handleQuickFillAdmin}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-blue-300 dark:border-blue-700 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 text-blue-700 dark:text-blue-300 text-xs font-semibold transition shadow-2xs shrink-0"
+                    >
+                      Quick Fill
+                    </button>
+                  </div>
+                )}
 
                 <form onSubmit={handleInitialLogin} className="space-y-4 pt-1">
                   {/* Email Input */}
@@ -494,6 +623,218 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
                     <span>{isLoading ? "Authenticating Session..." : "Sign In to Account"}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
+                </form>
+              </div>
+            )}
+
+            {/* ======================================================== */}
+            {/* STEP: B2B ORGANIZATION REGISTRATION VIEW                 */}
+            {/* ======================================================== */}
+            {authStep === "REGISTER" && (
+              <div className="space-y-4 animate-fade-in">
+                <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg("");
+                      setSuccessMsg("");
+                      setAuthStep("LOGIN");
+                    }}
+                    className="py-2 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition"
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    className="py-2 rounded-lg bg-white dark:bg-[#0F172A] text-slate-900 dark:text-white shadow-2xs transition"
+                  >
+                    Register Org
+                  </button>
+                </div>
+
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    Create Organization
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Register your company with email verification and an isolated tenant database vault.
+                  </p>
+                </div>
+
+                <form onSubmit={handleRegisterOrganization} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Full Name
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <User className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        placeholder="Rupam Bairagya"
+                        className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Work Email Address
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <Mail className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+                      </div>
+                      <input
+                        type="email"
+                        required
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        placeholder="founder@yourcompany.com"
+                        className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Organization / Company Name
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <Building2 className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={regOrgName}
+                        onChange={(e) => setRegOrgName(e.target.value)}
+                        placeholder="TechNova Solutions Pvt Ltd"
+                        className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-3.5 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Registered State (GST Home State)
+                    </label>
+                    <PremiumSelect
+                      value={regHomeState}
+                      onChange={setRegHomeState}
+                      options={WORKSPACE_HOME_STATE_OPTIONS}
+                      placeholder="Select Registered State..."
+                      icon={<MapPin className="w-3.5 h-3.5" />}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      Password (min 6 characters)
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <Lock className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+                      </div>
+                      <input
+                        type={showRegPassword ? "text" : "password"}
+                        required
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="Create a strong password"
+                        className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-10 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRegPassword(!showRegPassword)}
+                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                      >
+                        {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isRegistering}
+                    className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm transition flex items-center justify-center gap-2 shadow-sm active:scale-[0.98]"
+                  >
+                    <span>{isRegistering ? "Sending Verification OTP..." : "Create Organization & Verify Email"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* ======================================================== */}
+            {/* STEP: EMAIL OTP VERIFICATION VIEW                        */}
+            {/* ======================================================== */}
+            {authStep === "VERIFY_EMAIL" && (
+              <div className="space-y-4 animate-fade-in">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg("");
+                    setSuccessMsg("");
+                    setAuthStep("LOGIN");
+                  }}
+                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold inline-flex items-center gap-1 transition"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Sign In</span>
+                </button>
+
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    Verify Your Email
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Enter the 6-digit verification code sent to{" "}
+                    <strong className="text-slate-800 dark:text-slate-200">{verifyEmailAddress}</strong>.
+                  </p>
+                </div>
+
+                <form onSubmit={handleVerifyEmailOtp} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      6-Digit Verification OTP
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={verifyOtp}
+                      onChange={(e) => setVerifyOtp(e.target.value.replace(/\D/g, ""))}
+                      placeholder="123456"
+                      className="w-full text-center tracking-[0.5em] font-mono text-lg font-bold bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isVerifyingOtp}
+                    className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm transition flex items-center justify-center gap-2 shadow-sm active:scale-[0.98]"
+                  >
+                    <span>{isVerifyingOtp ? "Provisioning Isolated Vault..." : "Verify & Launch Organization"}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={isResendingOtp}
+                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isResendingOtp ? "animate-spin" : ""}`} />
+                      <span>{isResendingOtp ? "Resending Code..." : "Didn't receive code? Resend OTP"}</span>
+                    </button>
+                  </div>
                 </form>
               </div>
             )}
