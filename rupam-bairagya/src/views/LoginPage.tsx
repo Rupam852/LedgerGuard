@@ -72,6 +72,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
   const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
   const [isResetting, setIsResetting] = useState<boolean>(false);
+  const [resetMethod, setResetMethod] = useState<"CHOOSE" | "EMAIL_OTP" | "CURRENT_PASSWORD">("CHOOSE");
+  const [resetOtpSent, setResetOtpSent] = useState<boolean>(false);
+  const [resetOtpCode, setResetOtpCode] = useState<string>("");
+  const [isSendingResetOtp, setIsSendingResetOtp] = useState<boolean>(false);
 
   // Post-Login Workspaces State
   const [availableWorkspaces, setAvailableWorkspaces] = useState<Tenant[]>([]);
@@ -228,7 +232,73 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
     }
   };
 
-  // Reset Password Submit Handler
+  const handleRequestResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    if (!resetEmail.trim()) {
+      setErrorMsg("Please enter your account email address.");
+      return;
+    }
+
+    setIsSendingResetOtp(true);
+    try {
+      const res = await apiClient.post("/auth/forgot-password-otp", {
+        email: resetEmail.trim(),
+      });
+      setResetOtpSent(true);
+      setResetOtpCode("");
+      setSuccessMsg(res.data?.message || "6-digit reset OTP sent to your email.");
+    } catch (err: unknown) {
+      setErrorMsg(getApiErrorMessage(err, "Failed to send password reset OTP."));
+    } finally {
+      setIsSendingResetOtp(false);
+    }
+  };
+
+  const handleResetPasswordWithOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    if (!resetOtpCode.trim() || resetOtpCode.trim().length < 6) {
+      setErrorMsg("Please enter the 6-digit OTP sent to your email.");
+      return;
+    }
+    if (!newPassword || newPassword.length < 6) {
+      setErrorMsg("New password must be at least 6 characters long.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setErrorMsg("New password and Confirm password do not match.");
+      return;
+    }
+
+    setIsResetting(true);
+    try {
+      const res = await apiClient.post("/auth/reset-password-otp", {
+        email: resetEmail.trim(),
+        otp: resetOtpCode.trim(),
+        newPassword,
+        confirmPassword,
+      });
+      setSuccessMsg(res.data?.message || "Password updated via Email OTP! Please sign in.");
+      setEmail(resetEmail.trim());
+      setPassword("");
+      setResetOtpCode("");
+      setResetOtpSent(false);
+      setNewPassword("");
+      setConfirmPassword("");
+      setAuthStep("LOGIN");
+    } catch (err: unknown) {
+      setErrorMsg(getApiErrorMessage(err, "Failed to verify OTP and reset password."));
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
+  // Reset Password Submit Handler (via Current Password)
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
@@ -580,6 +650,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
                         type="button"
                         onClick={() => {
                           setResetEmail(email);
+                          setResetMethod("CHOOSE");
+                          setResetOtpSent(false);
+                          setResetOtpCode("");
                           setErrorMsg("");
                           setSuccessMsg("");
                           setAuthStep("RESET_PASSWORD");
@@ -860,11 +933,183 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
                 <div>
                   <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Reset Account Password</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Enter your current password, then specify and confirm your new password to update credentials.
+                    {resetMethod === "CHOOSE"
+                      ? "Choose how you would like to verify and reset your password."
+                      : resetMethod === "EMAIL_OTP"
+                      ? "Verify your identity with a 6-digit OTP sent to your work email."
+                      : "Enter your current password, then specify and confirm your new password."}
                   </p>
                 </div>
 
-                <form onSubmit={handleResetPassword} className="space-y-3.5 pt-1">
+                {resetMethod === "CHOOSE" && (
+                  <div className="space-y-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg("");
+                        setSuccessMsg("");
+                        setResetOtpSent(false);
+                        setResetMethod("EMAIL_OTP");
+                      }}
+                      className="w-full p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#1E293B]/60 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 text-left transition flex items-start gap-3 group"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-blue-600/10 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 flex items-center justify-center shrink-0">
+                        <Mail className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                          Use Email OTP
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Forgot password? Receive a 6-digit verification code on your email.
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 shrink-0 mt-1" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg("");
+                        setSuccessMsg("");
+                        setResetMethod("CURRENT_PASSWORD");
+                      }}
+                      className="w-full p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-[#1E293B]/60 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 text-left transition flex items-start gap-3 group"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                          Use Current Password
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Know your current password? Update it directly without OTP.
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 shrink-0 mt-1" />
+                    </button>
+                  </div>
+                )}
+
+                {resetMethod === "EMAIL_OTP" && (
+                  <div className="space-y-3.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg("");
+                        setSuccessMsg("");
+                        setResetMethod("CHOOSE");
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      ← Choose another reset method
+                    </button>
+
+                    {!resetOtpSent ? (
+                      <form onSubmit={handleRequestResetOtp} className="space-y-3.5">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Account Email
+                          </label>
+                          <div className="relative">
+                            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                              <Mail className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+                            </div>
+                            <input
+                              type="email"
+                              value={resetEmail}
+                              onChange={(e) => setResetEmail(e.target.value)}
+                              placeholder="founder@yourcompany.com"
+                              className="block w-full pl-9 pr-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:border-blue-500 transition"
+                              required
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isSendingResetOtp}
+                          className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs transition flex items-center justify-center gap-2 shadow-sm"
+                        >
+                          <span>{isSendingResetOtp ? "Sending 6-Digit OTP..." : "Send Reset OTP to Email"}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleResetPasswordWithOtp} className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            6-Digit Email OTP
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={resetOtpCode}
+                            onChange={(e) => setResetOtpCode(e.target.value.replace(/\D/g, ""))}
+                            placeholder="123456"
+                            className="w-full text-center tracking-[0.4em] font-mono text-sm font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                            required
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            New Password
+                          </label>
+                          <input
+                            type={showNewPassword ? "text" : "password"}
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            placeholder="Min 6 characters"
+                            className="block w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                            required
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Confirm New Password
+                          </label>
+                          <input
+                            type={showConfirmPassword ? "text" : "password"}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Confirm new password"
+                            className="block w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                            required
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={isResetting}
+                          className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs transition flex items-center justify-center gap-2 shadow-sm"
+                        >
+                          <span>{isResetting ? "Verifying & Updating..." : "Verify OTP & Update Password"}</span>
+                          <CheckCircle2 className="w-4 h-4" />
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {resetMethod === "CURRENT_PASSWORD" && (
+                  <div className="space-y-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg("");
+                        setSuccessMsg("");
+                        setResetMethod("CHOOSE");
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      ← Choose another reset method
+                    </button>
+
+                    <form onSubmit={handleResetPassword} className="space-y-3.5">
                   {/* Target Email */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -998,6 +1243,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
                     </button>
                   </div>
                 </form>
+                  </div>
+                )}
               </div>
             )}
 
