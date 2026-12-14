@@ -6,6 +6,7 @@ import {
   TenantMasterModel,
   UserMasterModel,
   getTenantDb,
+  closeAndRemoveTenantDb,
   redis,
 } from "../config/db.js";
 import { getOptionalEnv, getRequiredEnv } from "../config/env.js";
@@ -848,5 +849,162 @@ authRouter.post("/switch-workspace", jwtUserAuthMiddleware, async (req: Request,
     const message = getErrorMessage(err);
     console.error("Workspace switch error:", message);
     return res.status(500).json({ error: "WORKSPACE_SWITCH_FAILED", message });
+  }
+});
+
+// Get Organization Account Profile
+authRouter.get("/organization", jwtUserAuthMiddleware, async (_req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const cleanEmail = (ctx.userEmail || "").toLowerCase().trim();
+
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail }).lean();
+
+    if (!user) {
+      return res.json({
+        isDemoAccount: true,
+        email: cleanEmail || "admin@acme.com",
+        ownerName: "TeamNova Admin",
+        organizationId: ctx.organizationId || "org_acme_corp",
+        organizationName: "Acme Corporation (Demo)",
+        role: ctx.role || "ADMIN",
+        emailVerified: true,
+        maxWorkspaces: 5,
+      });
+    }
+
+    return res.json({
+      isDemoAccount: false,
+      email: user.email,
+      ownerName: user.name,
+      organizationId: user.organizationId,
+      organizationName: user.organizationName,
+      homeState: normalizeHomeState(user.homeState),
+      role: user.role,
+      emailVerified: user.emailVerified,
+      maxWorkspaces: 5,
+      createdAt: user.createdAt,
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "ORG_PROFILE_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Update Organization / Owner Profile Name
+authRouter.put("/organization", jwtUserAuthMiddleware, async (req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const cleanEmail = (ctx.userEmail || "").toLowerCase().trim();
+  const { organizationName, ownerName } = req.body as {
+    organizationName?: string;
+    ownerName?: string;
+  };
+
+  if (!organizationName?.trim() && !ownerName?.trim()) {
+    return res.status(400).json({
+      error: "NO_CHANGES",
+      message: "Provide organizationName or ownerName to update.",
+    });
+  }
+
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(403).json({
+        error: "DEMO_ACCOUNT_READONLY",
+        message: "Demo account profile cannot be modified. Register a B2B organization to customize settings.",
+      });
+    }
+
+    if (organizationName?.trim()) user.organizationName = organizationName.trim();
+    if (ownerName?.trim()) user.name = ownerName.trim();
+    await user.save();
+
+    return res.json({
+      success: true,
+      message: "Organization profile updated successfully.",
+      organizationName: user.organizationName,
+      ownerName: user.name,
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "ORG_UPDATE_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Permanently Delete Organization Account + All Its Isolated Tenant Databases
+authRouter.delete("/organization", jwtUserAuthMiddleware, async (req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const cleanEmail = (ctx.userEmail || "").toLowerCase().trim();
+  const { password, confirmationText } = req.body as {
+    password?: string;
+    confirmationText?: string;
+  };
+
+  if (!password) {
+    return res.status(400).json({ error: "PASSWORD_REQUIRED", message: "Account password is required to delete your organization." });
+  }
+
+  if ((confirmationText || "").trim().toUpperCase() !== "DELETE") {
+    return res.status(400).json({
+      error: "CONFIRMATION_REQUIRED",
+      message: "Please type DELETE to confirm permanent organization deletion.",
+    });
+  }
+
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(403).json({
+        error: "DEMO_ACCOUNT_PROTECTED",
+        message: "The built-in demo account cannot be deleted.",
+      });
+    }
+
+    const isPasswordValid = verifyWorkspacePassword(password, user.passwordHash);
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        error: "INVALID_PASSWORD",
+        message: "Incorrect account password. Organization deletion aborted.",
+      });
+    }
+
+    const orgId = user.organizationId;
+    const orgTenants = await TenantMasterModel.find({ organizationId: orgId }).lean();
+
+    // Drop every isolated tenant database & clear Redis keys for this organization
+    for (const tenant of orgTenants) {
+      try {
+        const conn = await getTenantDb(tenant.tenantId);
+        if (conn.db) {
+          await conn.db.dropDatabase();
+        }
+        await closeAndRemoveTenantDb(tenant.tenantId);
+        await Promise.all([
+          redis.del(`webhook:config:${tenant.tenantId}`),
+          redis.del(`webhook:logs:${tenant.tenantId}`),
+          redis.del(`apikeys:config:${tenant.tenantId}`),
+        ]).catch(() => undefined);
+      } catch {
+        // Continue cleanup of remaining tenants
+      }
+    }
+
+    await TenantMasterModel.deleteMany({ organizationId: orgId });
+    await UserMasterModel.deleteOne({ _id: user._id });
+    await Promise.all([
+      redis.del(`auth:verify:otp:${cleanEmail}`),
+      redis.del(`auth:reset:otp:${cleanEmail}`),
+      redis.del(`auth:user:password:${cleanEmail}`),
+    ]).catch(() => undefined);
+
+    return res.json({
+      success: true,
+      deletedTenantsCount: orgTenants.length,
+      message: `Organization '${user.organizationName}' and ${orgTenants.length} isolated tenant database(s) permanently deleted.`,
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "ORG_DELETE_FAILED", message: getErrorMessage(err) });
   }
 });
