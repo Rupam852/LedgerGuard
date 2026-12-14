@@ -72,6 +72,10 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
   const [isDeleteOrgOpen, setIsDeleteOrgOpen] = useState(false);
   const [deleteOrgConfirmText, setDeleteOrgConfirmText] = useState("");
   const [deleteOrgPassword, setDeleteOrgPassword] = useState("");
+  const [deleteOrgOtp, setDeleteOrgOtp] = useState("");
+  const [deleteOrgOtpSent, setDeleteOrgOtpSent] = useState(false);
+  const [isSendingDeleteOtp, setIsSendingDeleteOtp] = useState(false);
+  const [deleteOrgModalMsg, setDeleteOrgModalMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isDeletingOrg, setIsDeletingOrg] = useState(false);
 
   useEffect(() => {
@@ -167,23 +171,44 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
     }
   };
 
+  const handleRequestDeleteOrgOtp = async () => {
+    setIsSendingDeleteOtp(true);
+    setDeleteOrgModalMsg(null);
+    try {
+      const res = await apiClient.post("/auth/organization/request-delete-otp");
+      setDeleteOrgOtpSent(true);
+      setDeleteOrgModalMsg({
+        type: "success",
+        text: res.data?.message || "6-digit deletion OTP sent to your registered email.",
+      });
+    } catch (err: unknown) {
+      setDeleteOrgModalMsg({
+        type: "error",
+        text: getApiErrorMessage(err, "Failed to send deletion OTP."),
+      });
+    } finally {
+      setIsSendingDeleteOtp(false);
+    }
+  };
+
   const handleDeleteOrganizationAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsDeletingOrg(true);
-    setBanner(null);
+    setDeleteOrgModalMsg(null);
     try {
       await apiClient.delete("/auth/organization", {
         data: {
           password: deleteOrgPassword,
           confirmationText: deleteOrgConfirmText.trim(),
+          otp: deleteOrgOtp.trim(),
         },
       });
       setIsDeleteOrgOpen(false);
       onAccountDeleted();
     } catch (err: unknown) {
-      setBanner({
+      setDeleteOrgModalMsg({
         type: "error",
-        message: getApiErrorMessage(err, "Failed to delete organization account."),
+        text: getApiErrorMessage(err, "Failed to delete organization account."),
       });
       setIsDeletingOrg(false);
     }
@@ -418,6 +443,9 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
           onClick={() => {
             setDeleteOrgConfirmText("");
             setDeleteOrgPassword("");
+            setDeleteOrgOtp("");
+            setDeleteOrgOtpSent(false);
+            setDeleteOrgModalMsg(null);
             setIsDeleteOrgOpen(true);
           }}
           className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold transition flex items-center gap-2 shrink-0 shadow-sm"
@@ -556,9 +584,55 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               This will permanently erase <strong>{orgProfile?.organizationName}</strong> and all{" "}
-              <strong>{tenants.length}</strong> tenant database(s). Type <strong>DELETE</strong> and enter your account password to proceed.
+              <strong>{tenants.length}</strong> tenant database(s). Verify via <strong>Email OTP</strong>, type{" "}
+              <strong>DELETE</strong>, and enter your password to proceed.
             </p>
+
+            {deleteOrgModalMsg && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-medium flex items-start gap-2 ${
+                  deleteOrgModalMsg.type === "success"
+                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                    : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+                }`}
+              >
+                <span>{deleteOrgModalMsg.text}</span>
+              </div>
+            )}
+
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <div className="font-semibold text-slate-800 dark:text-slate-200">Step 1: Email OTP Verification</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {orgProfile?.email}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRequestDeleteOrgOtp}
+                disabled={isSendingDeleteOtp}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-semibold shrink-0 transition"
+              >
+                {isSendingDeleteOtp ? "Sending..." : deleteOrgOtpSent ? "Resend OTP" : "Send Deletion OTP"}
+              </button>
+            </div>
+
             <form onSubmit={handleDeleteOrganizationAccount} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Step 2: 6-Digit Email OTP
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={deleteOrgOtp}
+                  onChange={(e) => setDeleteOrgOtp(e.target.value.replace(/\D/g, ""))}
+                  placeholder="123456"
+                  className="w-full text-center tracking-[0.4em] bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold"
+                />
+              </div>
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Type DELETE to confirm
@@ -595,10 +669,10 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
                 </button>
                 <button
                   type="submit"
-                  disabled={isDeletingOrg}
-                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+                  disabled={isDeletingOrg || deleteOrgOtp.trim().length < 6}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-semibold"
                 >
-                  {isDeletingOrg ? "Deleting Account..." : "Permanently Delete"}
+                  {isDeletingOrg ? "Deleting Account..." : "Verify OTP & Delete"}
                 </button>
               </div>
             </form>
