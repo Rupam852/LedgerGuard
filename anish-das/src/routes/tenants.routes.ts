@@ -263,6 +263,18 @@ tenantsRouter.delete("/:tenantId", async (req: Request, res: Response) => {
       return res.status(404).json({ error: "TENANT_NOT_FOUND", message: `Tenant ${cleanId} not found.` });
     }
 
+    // Prevent deleting the last remaining workspace of an organization
+    const orgFilter = existing.organizationId
+      ? { organizationId: existing.organizationId }
+      : { $or: [{ organizationId: "org_acme_corp" }, { organizationId: { $exists: false } }] };
+    const orgTenantCount = await TenantMasterModel.countDocuments(orgFilter);
+    if (orgTenantCount <= 1) {
+      return res.status(400).json({
+        error: "LAST_WORKSPACE_PROTECTED",
+        message: "Cannot delete the last remaining workspace. Every organization must keep at least 1 workspace (or delete your Organization Account).",
+      });
+    }
+
     // Require password if workspace is protected
     if (existing.passwordHash) {
       const providedPassword = req.body?.workspacePassword || req.headers["x-workspace-password"];
