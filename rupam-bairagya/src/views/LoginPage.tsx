@@ -883,7 +883,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
                       required
                       value={verifyOtp}
                       onChange={(e) => setVerifyOtp(e.target.value.replace(/\D/g, ""))}
-                      placeholder="123456"
+                      placeholder=""
                       className="w-full text-center tracking-[0.5em] font-mono text-lg font-bold bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
                     />
                   </div>
@@ -1048,7 +1048,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenPubl
                             maxLength={6}
                             value={resetOtpCode}
                             onChange={(e) => setResetOtpCode(e.target.value.replace(/\D/g, ""))}
-                            placeholder="123456"
+                            placeholder=""
                             className="w-full text-center tracking-[0.4em] font-mono text-sm font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                             required
                           />
