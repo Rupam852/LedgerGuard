@@ -34,6 +34,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   onOpenLedger,
   onOpenTenants,
 }) => {
+  const isLocalHostView =
+    import.meta.env.DEV ||
+    (typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"));
+
   const [quotaScope, setQuotaScope] = useState<"TENANT" | "CLUSTER">("TENANT");
   const [fleetData, setFleetData] = useState<FleetClusterData | null>(null);
   const [isLoadingFleet, setIsLoadingFleet] = useState(false);
@@ -50,7 +55,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     activeTenantObj?.databaseName || `ledgerguard_tenant_${currentTenant}`;
 
   useEffect(() => {
-    // Fetch live MongoDB Atlas cluster fleet data
+    if (!isLocalHostView) return;
+    // Fetch live MongoDB Atlas cluster fleet data (localhost admin view only)
     apiClient
       .get("/analytics/fleet-cluster")
       .then((res) => {
@@ -59,7 +65,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       .catch((err) => {
         console.error("Failed to load cluster fleet metrics:", err);
       });
-  }, []);
+  }, [isLocalHostView]);
 
   const handleRefreshFleet = async () => {
     setIsLoadingFleet(true);
@@ -232,54 +238,56 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               </p>
             </div>
 
-            {/* Toggle Switch Component */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "TENANT" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground"
-                  }`}
-                onClick={() => setQuotaScope("TENANT")}
-              >
-                Workspace
-              </span>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={quotaScope === "CLUSTER"}
-                aria-label="Toggle between Workspace Quota and Global Fleet"
-                onClick={() => setQuotaScope(quotaScope === "TENANT" ? "CLUSTER" : "TENANT")}
-                title="Toggle between Workspace Quota and Global Fleet"
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${quotaScope === "CLUSTER" ? "bg-blue-600" : "bg-slate-300 dark:bg-slate-700"
-                  }`}
-              >
+            {/* Toggle Switch Component (Localhost Only) */}
+            {isLocalHostView && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${quotaScope === "CLUSTER" ? "translate-x-4" : "translate-x-0"
+                  className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "TENANT" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground"
                     }`}
-                />
-              </button>
-
-              <span
-                className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "CLUSTER" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground"
-                  }`}
-                onClick={() => setQuotaScope("CLUSTER")}
-              >
-                Global
-              </span>
-
-              {quotaScope === "CLUSTER" && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleRefreshFleet}
-                  disabled={isLoadingFleet}
-                  title="Refresh cluster metrics"
-                  aria-label="Refresh cluster metrics"
-                  className="ml-0.5"
+                  onClick={() => setQuotaScope("TENANT")}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingFleet ? "animate-spin text-blue-600" : ""}`} />
-                </Button>
-              )}
-            </div>
+                  Workspace
+                </span>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={quotaScope === "CLUSTER"}
+                  aria-label="Toggle between Workspace Quota and Global Fleet"
+                  onClick={() => setQuotaScope(quotaScope === "TENANT" ? "CLUSTER" : "TENANT")}
+                  title="Toggle between Workspace Quota and Global Fleet"
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${quotaScope === "CLUSTER" ? "bg-blue-600" : "bg-slate-300 dark:bg-slate-700"
+                    }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${quotaScope === "CLUSTER" ? "translate-x-4" : "translate-x-0"
+                      }`}
+                  />
+                </button>
+
+                <span
+                  className={`text-[11px] transition-colors cursor-pointer select-none ${quotaScope === "CLUSTER" ? "text-blue-600 dark:text-blue-400 font-bold" : "text-muted-foreground"
+                    }`}
+                  onClick={() => setQuotaScope("CLUSTER")}
+                >
+                  Global
+                </span>
+
+                {quotaScope === "CLUSTER" && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleRefreshFleet}
+                    disabled={isLoadingFleet}
+                    title="Refresh cluster metrics"
+                    aria-label="Refresh cluster metrics"
+                    className="ml-0.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingFleet ? "animate-spin text-blue-600" : ""}`} />
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Scope 1: Active Workspace Quota (Where user actually consumes their 2,000 limit & 50MB) */}
