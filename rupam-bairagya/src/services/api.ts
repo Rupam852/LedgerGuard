@@ -56,3 +56,26 @@ apiClient.interceptors.request.use(async (config) => {
 
   return config;
 });
+
+// Handle expired/invalid JWT sessions cleanly on protected routes
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const errCode = error?.response?.data?.error;
+    const reqUrl: string = error?.config?.url || "";
+
+    if (
+      status === 401 &&
+      (errCode === "INVALID_TOKEN" || errCode === "UNAUTHORIZED") &&
+      !reqUrl.includes("/auth/") &&
+      typeof window !== "undefined"
+    ) {
+      localStorage.removeItem("ledgerguard_auth_token");
+      localStorage.removeItem("ledgerguard_user");
+      window.dispatchEvent(new CustomEvent("ledgerguard:session-expired"));
+    }
+
+    return Promise.reject(error);
+  }
+);
