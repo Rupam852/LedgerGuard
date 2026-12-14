@@ -97,7 +97,8 @@ export const TenantAuditLogSchema = new Schema<ITenantAuditLog>(
 
 export let TenantMasterModel: Model<ITenantMaster>;
 
-// Dynamic Tenant Connection Pool Cache
+// Dynamic Tenant Connection Pool Cache (bounded LRU to stay within Atlas connection limits)
+const MAX_CACHED_TENANT_POOLS = 12;
 const tenantConnections: Map<string, Connection> = new Map();
 
 export async function initMasterDb(): Promise<Connection> {
@@ -138,7 +139,22 @@ export async function getTenantDb(tenantId: string): Promise<Connection> {
 
   const cached = tenantConnections.get(normalized);
   if (cached && cached.readyState === 1) {
+    // Refresh LRU order
+    tenantConnections.delete(normalized);
+    tenantConnections.set(normalized, cached);
     return cached;
+  }
+
+  // Evict least-recently-used tenant pool if cache is at capacity
+  if (tenantConnections.size >= MAX_CACHED_TENANT_POOLS) {
+    const oldestKey = tenantConnections.keys().next().value;
+    if (oldestKey) {
+      const oldestConn = tenantConnections.get(oldestKey);
+      tenantConnections.delete(oldestKey);
+      if (oldestConn) {
+        oldestConn.close().catch(() => undefined);
+      }
+    }
   }
 
   const dbName = `ledgerguard_tenant_${normalized}`;

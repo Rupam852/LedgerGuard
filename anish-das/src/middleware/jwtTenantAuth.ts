@@ -86,3 +86,25 @@ export function jwtTenantAuthMiddleware(req: Request, res: Response, next: NextF
 
   next();
 }
+
+/**
+ * Enforces Role-Based Access Control (RBAC) for mutating operations.
+ * AUDITOR role is strictly read-only across all endpoints.
+ */
+export function requireWriteRoleMiddleware(req: Request, res: Response, next: NextFunction) {
+  if (req.method === "GET" || req.method === "OPTIONS" || req.path.startsWith("/public")) {
+    return next();
+  }
+
+  const currentContext = getTenantContext();
+  const role = currentContext.role || "ADMIN";
+
+  if (role === "AUDITOR") {
+    return res.status(403).json({
+      error: "FORBIDDEN_READ_ONLY_ROLE",
+      message: "AUDITOR role is strictly read-only and cannot perform mutating or destructive operations.",
+    });
+  }
+
+  return next();
+}

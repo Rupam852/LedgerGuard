@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { initMasterDb, TenantMasterModel, redis } from "../config/db.js";
 import { getOptionalEnv, getRequiredEnv } from "../config/env.js";
-import { verifyWorkspacePassword } from "../utils/cryptoPassword.js";
+import { hashWorkspacePassword, verifyWorkspacePassword } from "../utils/cryptoPassword.js";
 import { normalizeHomeState } from "../utils/indianGstStates.js";
 import { jwtUserAuthMiddleware } from "../middleware/jwtTenantAuth.js";
 import { getTenantContext } from "../middleware/tenantContext.js";
@@ -41,7 +41,13 @@ authRouter.post("/reset-password", async (req: Request, res: Response) => {
     const userPwdKey = `auth:user:password:${cleanEmail}`;
     const storedPassword = (await redis.get<string>(userPwdKey)) || getOptionalEnv("DEFAULT_ADMIN_PASSWORD");
 
-    if (!storedPassword || currentPassword !== storedPassword) {
+    const isCurrentValid =
+      storedPassword &&
+      (storedPassword.includes(":")
+        ? verifyWorkspacePassword(currentPassword, storedPassword)
+        : currentPassword === storedPassword);
+
+    if (!isCurrentValid) {
       return res.status(401).json({
         error: "INVALID_CURRENT_PASSWORD",
         message: "Current password is incorrect. Please verify your existing password.",
@@ -55,8 +61,8 @@ authRouter.post("/reset-password", async (req: Request, res: Response) => {
       });
     }
 
-    // Persist new password into distributed Redis
-    await redis.set(userPwdKey, newPassword);
+    // Persist PBKDF2 hashed password into distributed Redis
+    await redis.set(userPwdKey, hashWorkspacePassword(newPassword));
 
     return res.json({
       success: true,
@@ -72,8 +78,11 @@ authRouter.post("/reset-password", async (req: Request, res: Response) => {
 authRouter.post("/login", async (req: Request, res: Response) => {
   const { email, password, tenantId, workspacePassword, organizationId } = req.body;
 
-  if (!email) {
-    return res.status(400).json({ error: "Email is required." });
+  if (!email || !password) {
+    return res.status(400).json({
+      error: "CREDENTIALS_REQUIRED",
+      message: "Both email and password are required.",
+    });
   }
 
   const cleanEmail = email.toLowerCase().trim();
@@ -81,16 +90,20 @@ authRouter.post("/login", async (req: Request, res: Response) => {
   try {
     const jwtSecret = getRequiredEnv("JWT_SECRET");
 
-    // Verify user account password if provided
-    if (password) {
-      const userPwdKey = `auth:user:password:${cleanEmail}`;
-      const storedPassword = (await redis.get<string>(userPwdKey)) || getOptionalEnv("DEFAULT_ADMIN_PASSWORD");
-      if (!storedPassword || password !== storedPassword) {
-        return res.status(401).json({
-          error: "INVALID_CREDENTIALS",
-          message: "Invalid email or password. Please verify credentials.",
-        });
-      }
+    // Verify user account password (supports PBKDF2 hashed and legacy plaintext Redis entries)
+    const userPwdKey = `auth:user:password:${cleanEmail}`;
+    const storedPassword = (await redis.get<string>(userPwdKey)) || getOptionalEnv("DEFAULT_ADMIN_PASSWORD");
+    const isPasswordValid =
+      storedPassword &&
+      (storedPassword.includes(":")
+        ? verifyWorkspacePassword(password, storedPassword)
+        : password === storedPassword);
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        error: "INVALID_CREDENTIALS",
+        message: "Invalid email or password. Please verify credentials.",
+      });
     }
 
     await initMasterDb();

@@ -2,8 +2,9 @@ import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { tenantContextMiddleware } from "./middleware/tenantContext.js";
-import { jwtTenantAuthMiddleware, jwtUserAuthMiddleware } from "./middleware/jwtTenantAuth.js";
+import { jwtTenantAuthMiddleware, jwtUserAuthMiddleware, requireWriteRoleMiddleware } from "./middleware/jwtTenantAuth.js";
 import { cryptoVerifierMiddleware, CryptoVerifiedRequest } from "./middleware/cryptoVerifier.js";
+import { createRateLimiter } from "./middleware/rateLimiter.js";
 import { authRouter } from "./routes/auth.routes.js";
 import { tenantsRouter } from "./routes/tenants.routes.js";
 import { billingRouter } from "./routes/billing.routes.js";
@@ -12,10 +13,27 @@ import { healthRouter } from "./routes/health.routes.js";
 
 export const app = express();
 
+const defaultAllowedOrigins = [
+  "https://ledgerguard-app.pages.dev",
+  "https://ledgerguard-6mx.pages.dev",
+  "http://localhost:5173",
+  "http://localhost:4173",
+];
+const envOrigins = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+const allowedOrigins = envOrigins.length > 0 ? envOrigins : defaultAllowedOrigins;
+
 app.use(helmet());
 app.use(
   cors({
-    origin: "*",
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || origin.endsWith(".pages.dev")) {
+        return callback(null, true);
+      }
+      return callback(new Error("Origin not allowed by LedgerGuard CORS policy"));
+    },
     exposedHeaders: ["X-Request-ID", "X-Tenant-ID", "X-Crypto-Verified"],
   })
 );
@@ -38,15 +56,21 @@ const billingJwtGuard = (req: Request, res: Response, next: NextFunction) => {
   return jwtTenantAuthMiddleware(req, res, next);
 };
 
-// Route mounts with JWT Tenant Auth & Zero-Knowledge RSA Signature guards (supports both /api/v1 and root prefixes)
-app.use("/api/v1/auth", authRouter);
-app.use("/auth", authRouter);
+const authRateLimiter = createRateLimiter({
+  prefix: "auth",
+  maxRequests: 30,
+  windowSeconds: 60,
+});
 
-app.use("/api/v1/tenants", jwtUserAuthMiddleware, tenantsRouter);
-app.use("/tenants", jwtUserAuthMiddleware, tenantsRouter);
+// Route mounts with JWT Tenant Auth, RBAC, Rate Limiting & Zero-Knowledge RSA Signature guards (supports both /api/v1 and root prefixes)
+app.use("/api/v1/auth", authRateLimiter, authRouter);
+app.use("/auth", authRateLimiter, authRouter);
 
-app.use("/api/v1/billing", billingJwtGuard, cryptoVerifierMiddleware, billingRouter);
-app.use("/billing", billingJwtGuard, cryptoVerifierMiddleware, billingRouter);
+app.use("/api/v1/tenants", jwtUserAuthMiddleware, requireWriteRoleMiddleware, tenantsRouter);
+app.use("/tenants", jwtUserAuthMiddleware, requireWriteRoleMiddleware, tenantsRouter);
+
+app.use("/api/v1/billing", billingJwtGuard, requireWriteRoleMiddleware, cryptoVerifierMiddleware, billingRouter);
+app.use("/billing", billingJwtGuard, requireWriteRoleMiddleware, cryptoVerifierMiddleware, billingRouter);
 
 app.use("/api/v1/analytics", jwtUserAuthMiddleware, analyticsRouter);
 app.use("/analytics", jwtUserAuthMiddleware, analyticsRouter);
