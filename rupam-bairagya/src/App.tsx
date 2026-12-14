@@ -474,6 +474,7 @@ export function App() {
               id="main-content"
               className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50/70 dark:bg-[#0B0F17]/95 transition-colors duration-200 relative"
             >
+              <div className="pointer-events-none fixed top-16 right-0 w-96 h-96 bg-blue-500/5 dark:bg-blue-500/10 rounded-full blur-3xl -z-0" />
               {isViewTransitioning && (
                 <div className="fixed top-14 sm:top-16 left-0 right-0 z-50 h-[2.5px] bg-blue-500/15 overflow-hidden pointer-events-none">
                   <div className="h-full w-2/5 bg-gradient-to-r from-blue-500 via-indigo-500 to-cyan-400 animate-top-progress rounded-full" />
