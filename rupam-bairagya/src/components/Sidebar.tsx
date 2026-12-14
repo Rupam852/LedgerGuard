@@ -9,6 +9,7 @@ import {
   User,
   LogOut,
   X,
+  Settings,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -42,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: "analytics", label: "Usage & Quotas", icon: LineChart },
     { id: "security", label: "Zero-Knowledge RSA", icon: ShieldCheck },
     { id: "apikeys", label: "API Keys & Webhooks", icon: KeyRound },
+    { id: "organization", label: "Organization & Account", icon: Settings },
   ];
 
   const setBackgroundInert = (inertValue: boolean) => {
