@@ -129,6 +129,15 @@
   }
 }
 
+@keyframes topProgressSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .animate-pop {
     animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -148,6 +157,10 @@
 
   .animate-slide-in-right {
     animation: slideInRight 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-top-progress {
+    animation: topProgressSlide 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   }
 }
 
