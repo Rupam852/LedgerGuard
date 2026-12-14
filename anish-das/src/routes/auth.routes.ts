@@ -1,15 +1,287 @@
 import { Router, Request, Response } from "express";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
-import { initMasterDb, TenantMasterModel, redis } from "../config/db.js";
+import {
+  initMasterDb,
+  TenantMasterModel,
+  UserMasterModel,
+  getTenantDb,
+  redis,
+} from "../config/db.js";
 import { getOptionalEnv, getRequiredEnv } from "../config/env.js";
 import { hashWorkspacePassword, verifyWorkspacePassword } from "../utils/cryptoPassword.js";
-import { normalizeHomeState } from "../utils/indianGstStates.js";
+import { DEFAULT_HOME_STATE, normalizeHomeState } from "../utils/indianGstStates.js";
 import { jwtUserAuthMiddleware } from "../middleware/jwtTenantAuth.js";
 import { getTenantContext } from "../middleware/tenantContext.js";
 import { getErrorMessage } from "../utils/errors.js";
+import { sendVerificationOtpEmail } from "../utils/mailer.js";
 import { ITenantMaster } from "../types/models.js";
 
 export const authRouter = Router();
+
+function slugifyIdentifier(raw: string): string {
+  return raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32);
+}
+
+interface StoredOtpRecord {
+  otpHash: string;
+  attempts: number;
+}
+
+// B2B Organization + Owner Registration with Email OTP Verification
+authRouter.post("/register", async (req: Request, res: Response) => {
+  const { name, email, password, organizationName, homeState } = req.body as {
+    name?: string;
+    email?: string;
+    password?: string;
+    organizationName?: string;
+    homeState?: string;
+  };
+
+  if (!name?.trim() || !email?.trim() || !password || !organizationName?.trim()) {
+    return res.status(400).json({
+      error: "ALL_FIELDS_REQUIRED",
+      message: "Full Name, Work Email, Password, and Organization Name are required.",
+    });
+  }
+
+  if (password.length < 6) {
+    return res.status(400).json({
+      error: "PASSWORD_TOO_SHORT",
+      message: "Password must be at least 6 characters long.",
+    });
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
+  const cleanOrgName = organizationName.trim();
+  const baseSlug = slugifyIdentifier(cleanOrgName) || `org_${Date.now().toString(36)}`;
+  const resolvedHomeState = normalizeHomeState(homeState || DEFAULT_HOME_STATE);
+
+  try {
+    await initMasterDb();
+    const existingUser = await UserMasterModel.findOne({ email: cleanEmail });
+
+    if (existingUser && existingUser.emailVerified) {
+      return res.status(409).json({
+        error: "EMAIL_ALREADY_REGISTERED",
+        message: "An account with this work email is already verified. Please sign in instead.",
+      });
+    }
+
+    const organizationId = existingUser?.organizationId || `org_${baseSlug}_${crypto.randomBytes(2).toString("hex")}`;
+    const passwordHash = hashWorkspacePassword(password);
+
+    if (existingUser) {
+      existingUser.name = name.trim();
+      existingUser.passwordHash = passwordHash;
+      existingUser.organizationName = cleanOrgName;
+      existingUser.homeState = resolvedHomeState;
+      await existingUser.save();
+    } else {
+      await UserMasterModel.create({
+        email: cleanEmail,
+        name: name.trim(),
+        passwordHash,
+        organizationId,
+        organizationName: cleanOrgName,
+        homeState: resolvedHomeState,
+        role: "OWNER",
+        emailVerified: false,
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    const otpRecord: StoredOtpRecord = {
+      otpHash: hashWorkspacePassword(otp),
+      attempts: 0,
+    };
+    await redis.set(`auth:verify:otp:${cleanEmail}`, otpRecord, { ex: 600 });
+
+    const mailResult = await sendVerificationOtpEmail({
+      toEmail: cleanEmail,
+      name: name.trim(),
+      organizationName: cleanOrgName,
+      otp,
+    });
+
+    return res.status(201).json({
+      success: true,
+      requiresVerification: true,
+      email: cleanEmail,
+      organizationId,
+      mailProvider: mailResult.provider,
+      message: `Verification code sent to ${cleanEmail}. Please enter the 6-digit OTP to activate your organization.`,
+    });
+  } catch (err: unknown) {
+    const message = getErrorMessage(err);
+    console.error("Registration error:", message);
+    return res.status(500).json({ error: "REGISTRATION_FAILED", message });
+  }
+});
+
+// Resend 6-digit Email Verification OTP
+authRouter.post("/resend-otp", async (req: Request, res: Response) => {
+  const { email } = req.body as { email?: string };
+  if (!email?.trim()) {
+    return res.status(400).json({ error: "EMAIL_REQUIRED", message: "Email is required." });
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(404).json({ error: "USER_NOT_FOUND", message: "No registration found for this email." });
+    }
+    if (user.emailVerified) {
+      return res.status(400).json({ error: "ALREADY_VERIFIED", message: "This email is already verified. Please sign in." });
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    const otpRecord: StoredOtpRecord = {
+      otpHash: hashWorkspacePassword(otp),
+      attempts: 0,
+    };
+    await redis.set(`auth:verify:otp:${cleanEmail}`, otpRecord, { ex: 600 });
+
+    await sendVerificationOtpEmail({
+      toEmail: cleanEmail,
+      name: user.name,
+      organizationName: user.organizationName,
+      otp,
+    });
+
+    return res.json({
+      success: true,
+      message: `A fresh 6-digit verification code has been sent to ${cleanEmail}.`,
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "RESEND_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Verify 6-digit OTP, activate account, auto-provision initial isolated tenant, and sign in
+authRouter.post("/verify-email", async (req: Request, res: Response) => {
+  const { email, otp } = req.body as { email?: string; otp?: string };
+  if (!email?.trim() || !otp?.trim()) {
+    return res.status(400).json({ error: "OTP_REQUIRED", message: "Email and 6-digit OTP are required." });
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
+  const cleanOtp = otp.trim();
+  const otpKey = `auth:verify:otp:${cleanEmail}`;
+
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    if (!user) {
+      return res.status(404).json({ error: "USER_NOT_FOUND", message: "No registration found for this email." });
+    }
+
+    const stored = await redis.get<StoredOtpRecord | string>(otpKey);
+    const otpRecord: StoredOtpRecord | null =
+      typeof stored === "string" ? (JSON.parse(stored) as StoredOtpRecord) : stored;
+
+    if (!otpRecord || !otpRecord.otpHash) {
+      return res.status(400).json({
+        error: "OTP_EXPIRED",
+        message: "Verification code expired or not found. Please click Resend Code.",
+      });
+    }
+
+    if (otpRecord.attempts >= 5) {
+      await redis.del(otpKey);
+      return res.status(429).json({
+        error: "OTP_ATTEMPTS_EXCEEDED",
+        message: "Too many incorrect OTP attempts. Please request a new code.",
+      });
+    }
+
+    const isOtpValid = verifyWorkspacePassword(cleanOtp, otpRecord.otpHash);
+    if (!isOtpValid) {
+      otpRecord.attempts += 1;
+      await redis.set(otpKey, otpRecord, { ex: 600 });
+      return res.status(401).json({
+        error: "INVALID_OTP",
+        message: `Incorrect verification code. ${5 - otpRecord.attempts} attempt(s) remaining.`,
+      });
+    }
+
+    await redis.del(otpKey);
+    user.emailVerified = true;
+    await user.save();
+
+    // Auto-provision the organization's initial isolated tenant workspace if none exists
+    let orgTenants = await TenantMasterModel.find({
+      organizationId: user.organizationId,
+      status: "ACTIVE",
+    }).lean();
+
+    if (orgTenants.length === 0) {
+      const slugBase = slugifyIdentifier(user.organizationName) || "workspace";
+      const candidateId = `${slugBase}_${crypto.randomBytes(2).toString("hex")}`;
+      const dbName = `ledgerguard_tenant_${candidateId}`;
+      const resolvedHomeState = normalizeHomeState(user.homeState || DEFAULT_HOME_STATE);
+
+      const createdTenant = await TenantMasterModel.create({
+        tenantId: candidateId,
+        name: user.organizationName,
+        organizationId: user.organizationId,
+        subdomain: `${candidateId}.ledgerguard.io`,
+        databaseName: dbName,
+        tier: "ENTERPRISE",
+        status: "ACTIVE",
+        homeState: resolvedHomeState,
+      });
+
+      await getTenantDb(candidateId);
+      orgTenants = [createdTenant.toObject()];
+    }
+
+    const primaryTenant = orgTenants[0];
+    const jwtSecret = getRequiredEnv("JWT_SECRET");
+    const token = jwt.sign(
+      {
+        sub: String(user._id),
+        email: user.email,
+        tenantId: primaryTenant.tenantId,
+        organizationId: user.organizationId,
+        role: user.role,
+      },
+      jwtSecret,
+      { expiresIn: "8h" }
+    );
+
+    return res.json({
+      success: true,
+      message: "Email verified and organization workspace provisioned!",
+      token,
+      activeWorkspace: {
+        ...primaryTenant,
+        homeState: normalizeHomeState(primaryTenant.homeState),
+        isPasswordProtected: Boolean(primaryTenant.passwordHash),
+        passwordHash: undefined,
+      },
+      user: {
+        email: user.email,
+        name: user.name,
+        tenantId: primaryTenant.tenantId,
+        organizationId: user.organizationId,
+        organizationName: user.organizationName,
+        role: user.role,
+      },
+    });
+  } catch (err: unknown) {
+    const message = getErrorMessage(err);
+    console.error("Verify email error:", message);
+    return res.status(500).json({ error: "VERIFICATION_FAILED", message });
+  }
+});
 
 // Password Reset Endpoint
 authRouter.post("/reset-password", async (req: Request, res: Response) => {
@@ -89,25 +361,65 @@ authRouter.post("/login", async (req: Request, res: Response) => {
 
   try {
     const jwtSecret = getRequiredEnv("JWT_SECRET");
+    await initMasterDb();
 
-    // Verify user account password (supports PBKDF2 hashed and legacy plaintext Redis entries)
-    const userPwdKey = `auth:user:password:${cleanEmail}`;
-    const storedPassword = (await redis.get<string>(userPwdKey)) || getOptionalEnv("DEFAULT_ADMIN_PASSWORD");
-    const isPasswordValid =
-      storedPassword &&
-      (storedPassword.includes(":")
-        ? verifyWorkspacePassword(password, storedPassword)
-        : password === storedPassword);
+    const registeredUser = await UserMasterModel.findOne({ email: cleanEmail });
+    let userName = "TeamNova Admin";
+    let userOrgId: string | null = null;
+    let userRole: "OWNER" | "ADMIN" | "FINANCE_OPERATOR" | "AUDITOR" = "ADMIN";
+    let userSub = `user_${Date.now()}`;
 
-    if (!isPasswordValid) {
-      return res.status(401).json({
-        error: "INVALID_CREDENTIALS",
-        message: "Invalid email or password. Please verify credentials.",
-      });
+    if (registeredUser) {
+      const isValidUserPwd = verifyWorkspacePassword(password, registeredUser.passwordHash);
+      if (!isValidUserPwd) {
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "Invalid email or password. Please verify credentials.",
+        });
+      }
+
+      if (!registeredUser.emailVerified) {
+        return res.status(403).json({
+          error: "EMAIL_NOT_VERIFIED",
+          requiresVerification: true,
+          email: registeredUser.email,
+          message: "Your email is not verified yet. Please enter the 6-digit verification code sent to your inbox.",
+        });
+      }
+
+      userName = registeredUser.name;
+      userOrgId = registeredUser.organizationId;
+      userRole = registeredUser.role;
+      userSub = String(registeredUser._id);
+    } else {
+      // Legacy demo / admin account fallback (e.g. admin@acme.com)
+      const userPwdKey = `auth:user:password:${cleanEmail}`;
+      const storedPassword = (await redis.get<string>(userPwdKey)) || getOptionalEnv("DEFAULT_ADMIN_PASSWORD");
+      const isPasswordValid =
+        storedPassword &&
+        (storedPassword.includes(":")
+          ? verifyWorkspacePassword(password, storedPassword)
+          : password === storedPassword);
+
+      if (!isPasswordValid) {
+        return res.status(401).json({
+          error: "INVALID_CREDENTIALS",
+          message: "Invalid email or password. Please verify credentials.",
+        });
+      }
     }
 
-    await initMasterDb();
-    const allTenants = await TenantMasterModel.find({ status: "ACTIVE" }).sort({ createdAt: 1 }).lean();
+    // Scope tenants strictly to the authenticated user's organization
+    const allTenants = userOrgId
+      ? await TenantMasterModel.find({ status: "ACTIVE", organizationId: userOrgId })
+          .sort({ createdAt: 1 })
+          .lean()
+      : await TenantMasterModel.find({
+          status: "ACTIVE",
+          $or: [{ organizationId: "org_acme_corp" }, { organizationId: { $exists: false } }],
+        })
+          .sort({ createdAt: 1 })
+          .lean();
 
     // 1. If tenantId is explicitly provided (direct login or workspace chosen)
     if (tenantId) {
@@ -146,14 +458,14 @@ authRouter.post("/login", async (req: Request, res: Response) => {
         }
       }
 
-      const org = organizationId || `org_${selectedTenant.tenantId}`;
+      const org = userOrgId || organizationId || `org_${selectedTenant.tenantId}`;
       const token = jwt.sign(
         {
-          sub: `user_${Date.now()}`,
-          email,
+          sub: userSub,
+          email: cleanEmail,
           tenantId: selectedTenant.tenantId,
           organizationId: org,
-          role: "ADMIN",
+          role: userRole,
         },
         jwtSecret,
         { expiresIn: "8h" }
@@ -171,11 +483,11 @@ authRouter.post("/login", async (req: Request, res: Response) => {
         token,
         activeWorkspace: sanitizedWorkspace,
         user: {
-          email,
-          name: "TeamNova Admin",
+          email: cleanEmail,
+          name: userName,
           tenantId: selectedTenant.tenantId,
           organizationId: org,
-          role: "ADMIN",
+          role: userRole,
         },
       });
     }
@@ -185,11 +497,11 @@ authRouter.post("/login", async (req: Request, res: Response) => {
       // Case C: User has 0 workspaces -> Prompt to create workspace with short-lived onboarding token
       const sessionToken = jwt.sign(
         {
-          sub: `user_${Date.now()}`,
-          email,
+          sub: userSub,
+          email: cleanEmail,
           tenantId: "*",
-          organizationId: "org_onboarding",
-          role: "ADMIN",
+          organizationId: userOrgId || "org_onboarding",
+          role: userRole,
           scope: "WORKSPACE_ONBOARDING",
         },
         jwtSecret,
@@ -198,7 +510,7 @@ authRouter.post("/login", async (req: Request, res: Response) => {
       return res.json({
         requiresCreation: true,
         sessionToken,
-        user: { email, name: "TeamNova Admin" },
+        user: { email: cleanEmail, name: userName },
         message: "No workspace found. Please set up your first workspace.",
       });
     }
@@ -206,14 +518,14 @@ authRouter.post("/login", async (req: Request, res: Response) => {
     // Case B: Exactly 1 workspace and NOT password protected -> Directly log in
     if (allTenants.length === 1 && !allTenants[0].passwordHash) {
       const singleTenant = allTenants[0];
-      const org = `org_${singleTenant.tenantId}`;
+      const org = userOrgId || `org_${singleTenant.tenantId}`;
       const token = jwt.sign(
         {
-          sub: `user_${Date.now()}`,
-          email,
+          sub: userSub,
+          email: cleanEmail,
           tenantId: singleTenant.tenantId,
           organizationId: org,
-          role: "ADMIN",
+          role: userRole,
         },
         jwtSecret,
         { expiresIn: "8h" }
@@ -229,11 +541,11 @@ authRouter.post("/login", async (req: Request, res: Response) => {
           passwordHash: undefined,
         },
         user: {
-          email,
-          name: "TeamNova Admin",
+          email: cleanEmail,
+          name: userName,
           tenantId: singleTenant.tenantId,
           organizationId: org,
-          role: "ADMIN",
+          role: userRole,
         },
       });
     }

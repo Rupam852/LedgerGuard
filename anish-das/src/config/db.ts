@@ -5,7 +5,7 @@ import mongoose, { Connection, Model, Schema } from "mongoose";
 import { Redis } from "@upstash/redis";
 import { getRequiredEnv } from "./env.js";
 import { getErrorMessage } from "../utils/errors.js";
-import { ITenantAuditLog, ITenantInvoice, ITenantMaster } from "../types/models.js";
+import { ITenantAuditLog, ITenantInvoice, ITenantMaster, IUserMaster } from "../types/models.js";
 
 // Initialize Upstash Redis
 export const redis = new Redis({
@@ -23,6 +23,7 @@ export const TenantMasterSchema = new Schema<ITenantMaster>(
   {
     tenantId: { type: String, required: true, unique: true, index: true, lowercase: true, trim: true },
     name: { type: String, required: true, trim: true },
+    organizationId: { type: String, default: "org_acme_corp", index: true, lowercase: true, trim: true },
     subdomain: { type: String, required: true, unique: true, lowercase: true, trim: true },
     databaseName: { type: String, required: true, unique: true, trim: true },
     tier: { type: String, enum: ["FREE", "GROWTH", "ENTERPRISE"], default: "ENTERPRISE" },
@@ -95,7 +96,22 @@ export const TenantAuditLogSchema = new Schema<ITenantAuditLog>(
   { timestamps: true }
 );
 
+export const UserMasterSchema = new Schema<IUserMaster>(
+  {
+    email: { type: String, required: true, unique: true, index: true, lowercase: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    passwordHash: { type: String, required: true },
+    organizationId: { type: String, required: true, index: true, lowercase: true, trim: true },
+    organizationName: { type: String, required: true, trim: true },
+    homeState: { type: String, default: "West Bengal (19)", trim: true },
+    role: { type: String, enum: ["OWNER", "ADMIN", "FINANCE_OPERATOR", "AUDITOR"], default: "OWNER" },
+    emailVerified: { type: Boolean, default: false },
+  },
+  { timestamps: true }
+);
+
 export let TenantMasterModel: Model<ITenantMaster>;
+export let UserMasterModel: Model<IUserMaster>;
 
 // Dynamic Tenant Connection Pool Cache (bounded LRU to stay within Atlas connection limits)
 const MAX_CACHED_TENANT_POOLS = 12;
@@ -116,6 +132,7 @@ export async function initMasterDb(): Promise<Connection> {
 
   await masterConnection.asPromise();
   TenantMasterModel = masterConnection.model<ITenantMaster>("Tenant", TenantMasterSchema);
+  UserMasterModel = masterConnection.model<IUserMaster>("User", UserMasterSchema);
   console.log(`✅ Master MongoDB Atlas Connected: ledgerguard_master`);
 
   return masterConnection;

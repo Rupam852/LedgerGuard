@@ -8,9 +8,25 @@ export type AuditEventType =
   | "TRANSACTION_ABORTED"
   | "INVOICE_DELETED";
 
+export type UserRole = "OWNER" | "ADMIN" | "FINANCE_OPERATOR" | "AUDITOR";
+
+export interface IUserMaster {
+  email: string;
+  name: string;
+  passwordHash: string;
+  organizationId: string;
+  organizationName: string;
+  homeState?: string;
+  role: UserRole;
+  emailVerified: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
 export interface ITenantMaster {
   tenantId: string;
   name: string;
+  organizationId?: string;
   subdomain: string;
   databaseName: string;
   tier: TenantTier;

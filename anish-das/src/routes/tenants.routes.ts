@@ -4,13 +4,22 @@ import { getOptionalEnv } from "../config/env.js";
 import { hashWorkspacePassword, verifyWorkspacePassword } from "../utils/cryptoPassword.js";
 import { DEFAULT_HOME_STATE, normalizeHomeState } from "../utils/indianGstStates.js";
 import { getErrorMessage } from "../utils/errors.js";
+import { getTenantContext } from "../middleware/tenantContext.js";
 
 export const tenantsRouter = Router();
 
 tenantsRouter.get("/", async (_req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const orgId = ctx.organizationId;
+
   try {
     await initMasterDb();
-    const rawTenants = await TenantMasterModel.find().sort({ createdAt: -1 }).lean();
+    const filter =
+      orgId && orgId !== "org_acme_corp" && orgId !== "org_onboarding" && !orgId.startsWith("org_acme")
+        ? { organizationId: orgId }
+        : { $or: [{ organizationId: "org_acme_corp" }, { organizationId: { $exists: false } }] };
+
+    const rawTenants = await TenantMasterModel.find(filter).sort({ createdAt: -1 }).lean();
     const tenants = rawTenants.map((t) => ({
       ...t,
       homeState: normalizeHomeState(t.homeState),
@@ -97,9 +106,16 @@ tenantsRouter.post("/provision", async (req: Request, res: Response) => {
         ? hashWorkspacePassword(workspacePassword.trim())
         : null;
 
+    const ctx = getTenantContext();
+    const orgId =
+      ctx.organizationId && ctx.organizationId !== "org_onboarding"
+        ? ctx.organizationId
+        : "org_acme_corp";
+
     const newTenant = await TenantMasterModel.create({
       tenantId: cleanId,
       name: name.trim(),
+      organizationId: orgId,
       subdomain: subdomain || `${cleanId}.ledgerguard.io`,
       databaseName: dbName,
       tier: tier || "ENTERPRISE",
