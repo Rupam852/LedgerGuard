@@ -185,7 +185,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <Card
               key={i}
               style={{ animationDelay: `${i * 55}ms` }}
-              className="rounded-xl p-4 space-y-2 animate-slide-up transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 dark:hover:border-slate-700"
+              className="rounded-xl p-4 space-y-2 animate-slide-up transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-muted-foreground font-medium">{c.title}</span>

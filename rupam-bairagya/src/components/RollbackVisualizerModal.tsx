@@ -109,7 +109,7 @@ export const RollbackVisualizerModal: React.FC<RollbackVisualizerModalProps> = (
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[999] p-3 sm:p-4 overflow-y-auto animate-fade-in">
-      <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl p-4 sm:p-5 space-y-3.5 my-auto animate-pop relative">
+      <div className="bg-card/95 backdrop-blur-md border border-border/80 rounded-2xl max-w-xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl p-4 sm:p-5 space-y-3.5 my-auto animate-pop relative">
         {/* Header */}
         <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
