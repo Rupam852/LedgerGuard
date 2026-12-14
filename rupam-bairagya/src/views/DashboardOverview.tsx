@@ -10,6 +10,8 @@ import {
   RefreshCw,
   Eye,
   Building2,
+  Copy,
+  Check,
 } from "lucide-react";
 import { UsageMetrics, Tenant, FleetClusterData } from "../types/index.js";
 import { apiClient } from "../services/api.js";
@@ -42,6 +44,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const [quotaScope, setQuotaScope] = useState<"TENANT" | "CLUSTER">("TENANT");
   const [fleetData, setFleetData] = useState<FleetClusterData | null>(null);
   const [isLoadingFleet, setIsLoadingFleet] = useState(false);
+  const [copiedTenantId, setCopiedTenantId] = useState(false);
+
+  const handleCopyTenantId = () => {
+    navigator.clipboard.writeText(currentTenant || "default");
+    setCopiedTenantId(true);
+    setTimeout(() => setCopiedTenantId(false), 2000);
+  };
 
   const activeTenantObj = tenants.find(
     (t) => t.tenantId.toLowerCase() === currentTenant.toLowerCase()
@@ -141,10 +150,19 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 xl:gap-4">
         <div className="min-w-0 xl:flex-1">
           <h1 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">Enterprise Multi-Workspace Executive Summary</h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Active Workspace Context:{" "}
-            <span className="text-blue-600 dark:text-blue-400 font-semibold">{currentTenant || "default"}</span>
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-1">
+            <span>Active Workspace:</span>
+            <span className="text-foreground font-semibold">{companyName}</span>
+            <button
+              type="button"
+              onClick={handleCopyTenantId}
+              title="Copy Tenant ID for Inter-Tenant Payments"
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono text-[11px] font-semibold transition"
+            >
+              <span>ID: {currentTenant || "default"}</span>
+              {copiedTenantId ? <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center xl:justify-end gap-2 shrink-0">
