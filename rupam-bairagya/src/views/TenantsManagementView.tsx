@@ -229,7 +229,7 @@ export const TenantsManagementView: React.FC<TenantsManagementViewProps> = ({ te
         {/* Left 2 Cols: Provisioned Tenants List with Edit & Remove Actions */}
         <div className="lg:col-span-2 space-y-4 min-w-0">
           {tenants.length === 0 ? (
-            <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl p-10 sm:p-12 text-center shadow-sm space-y-3">
+            <div className="bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl p-10 sm:p-12 text-center shadow-sm space-y-3">
               <Building2 className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
               <div className="text-sm font-semibold text-slate-700 dark:text-slate-300">No Client Workspaces Provisioned</div>
               <div className="text-xs text-slate-400 max-w-sm mx-auto">
@@ -244,7 +244,7 @@ export const TenantsManagementView: React.FC<TenantsManagementViewProps> = ({ te
                 return (
                   <div
                     key={t.tenantId}
-                    className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-3.5 flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition min-w-0"
+                    className="p-4 sm:p-5 rounded-2xl bg-card/95 backdrop-blur-xs border border-border/80 shadow-sm space-y-3.5 flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition min-w-0"
                   >
                     <div>
                       {/* Top Header of Card */}
@@ -347,7 +347,7 @@ export const TenantsManagementView: React.FC<TenantsManagementViewProps> = ({ te
         </div>
 
         {/* Right Col: Provision New Tenant Form */}
-        <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-4 h-fit">
+        <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-card/95 backdrop-blur-xs border border-border/80 shadow-sm space-y-4 h-fit">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Provision Dedicated Workspace</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Automates schema bootstrapping on isolated tenant vault cluster</p>
