@@ -446,7 +446,7 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
         </div>
 
         {/* Quick Charge Account Trigger */}
-        <div className="min-w-0 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm h-fit">
+        <div className="min-w-0 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm h-fit">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Create Idempotent Charge</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Executes under distributed Redlock and ACID transactional guarantee</p>
@@ -768,7 +768,7 @@ export const BillingLedgerView: React.FC<BillingLedgerViewProps> = ({
       {/* Inter-Tenant / Org-to-Org Payment Settlement Modal */}
       {isTransferModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[999] p-4 animate-fade-in">
-          <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full shadow-2xl p-5 space-y-4 animate-pop">
+          <div className="bg-card/95 backdrop-blur-md border border-border/80 rounded-2xl max-w-md w-full shadow-2xl p-5 space-y-4 animate-pop">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">

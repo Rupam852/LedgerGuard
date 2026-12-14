@@ -196,7 +196,7 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* API Credentials */}
-        <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-5 min-w-0">
+        <div className="p-4 sm:p-6 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl shadow-sm space-y-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -298,7 +298,7 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
         </div>
 
         {/* Real-time Webhooks Configurator */}
-        <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-5 min-w-0">
+        <div className="p-4 sm:p-6 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl shadow-sm space-y-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Send className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
@@ -420,7 +420,7 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
       </div>
 
       {/* Recent Webhook Delivery Logs */}
-      <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-4">
+      <div className="p-4 sm:p-6 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">

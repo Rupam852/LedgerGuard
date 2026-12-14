@@ -255,7 +255,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Left: Organization Profile */}
-        <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-4">
+        <div className="p-4 sm:p-6 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -335,7 +335,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
         </div>
 
         {/* Right 2 Cols: Organization Tenants with Copyable Tenant ID + Edit + Remove */}
-        <div className="lg:col-span-2 p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-4">
+        <div className="lg:col-span-2 p-4 sm:p-6 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -458,7 +458,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
       {/* Modal 1: Quick Edit Tenant */}
       {editingTenant && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[999] p-4 animate-fade-in">
-          <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl animate-pop">
+          <div className="bg-card/95 backdrop-blur-md border border-border/80 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl animate-pop">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 Edit Workspace: <span className="font-mono text-blue-600">{editingTenant.tenantId}</span>
@@ -530,7 +530,7 @@ export const OrganizationSettingsView: React.FC<OrganizationSettingsViewProps> =
       {/* Modal 2: Remove Individual Tenant */}
       {deletingTenant && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[999] p-4 animate-fade-in">
-          <div className="bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl animate-pop">
+          <div className="bg-card/95 backdrop-blur-md border border-border/80 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl animate-pop">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Remove Workspace <span className="font-mono text-rose-600">{deletingTenant.tenantId}</span>?
             </h3>

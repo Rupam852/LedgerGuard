@@ -317,7 +317,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({ currentTen
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        <div className="p-4 sm:p-5 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl space-y-4 shadow-sm min-w-0">
+        <div className="p-4 sm:p-5 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl space-y-4 shadow-sm min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -367,7 +367,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({ currentTen
           )}
         </div>
 
-        <div className="p-4 sm:p-5 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl space-y-4 shadow-sm min-w-0">
+        <div className="p-4 sm:p-5 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl space-y-4 shadow-sm min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -477,7 +477,7 @@ export const SecurityAuditView: React.FC<SecurityAuditViewProps> = ({ currentTen
       </div>
 
       {/* Immutable Multi-Document ACID Audit Trail */}
-      <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl shadow-sm space-y-4">
+      <div className="p-4 sm:p-6 bg-card/95 backdrop-blur-xs border border-border/80 rounded-2xl shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
