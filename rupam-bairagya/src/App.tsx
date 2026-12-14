@@ -349,6 +349,21 @@ export function App() {
     setIsLoadingOverlay(false);
   };
 
+  // Auto-logout if backend reports expired or invalid JWT token
+  useEffect(() => {
+    const onSessionExpired = () => {
+      localStorage.removeItem("ledgerguard_auth_token");
+      localStorage.removeItem("ledgerguard_user");
+      localStorage.removeItem(ACTIVE_VIEW_STORAGE_KEY);
+      setAuthToken(null);
+      setCurrentUser(null);
+      setInvoices([]);
+      setTenants([]);
+    };
+    window.addEventListener("ledgerguard:session-expired", onSessionExpired);
+    return () => window.removeEventListener("ledgerguard:session-expired", onSessionExpired);
+  }, []);
+
   // Initial mount / Tab Refresh: Fetch real data for logged-in user BEFORE closing spinner
   useEffect(() => {
     let isMounted = true;
