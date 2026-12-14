@@ -14,7 +14,7 @@ import { DEFAULT_HOME_STATE, normalizeHomeState } from "../utils/indianGstStates
 import { jwtUserAuthMiddleware } from "../middleware/jwtTenantAuth.js";
 import { getTenantContext } from "../middleware/tenantContext.js";
 import { getErrorMessage } from "../utils/errors.js";
-import { sendVerificationOtpEmail } from "../utils/mailer.js";
+import { sendVerificationOtpEmail, sendPasswordResetOtpEmail } from "../utils/mailer.js";
 import { ITenantMaster } from "../types/models.js";
 
 export const authRouter = Router();
@@ -283,7 +283,135 @@ authRouter.post("/verify-email", async (req: Request, res: Response) => {
   }
 });
 
-// Password Reset Endpoint
+// Request 6-digit Email OTP for Password Reset
+authRouter.post("/forgot-password-otp", async (req: Request, res: Response) => {
+  const { email } = req.body as { email?: string };
+  if (!email?.trim()) {
+    return res.status(400).json({ error: "EMAIL_REQUIRED", message: "Work email is required." });
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
+  try {
+    await initMasterDb();
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    const legacyPwd = !user ? await redis.get<string>(`auth:user:password:${cleanEmail}`) : null;
+    const isDefaultAdmin = !user && !legacyPwd && cleanEmail === "admin@acme.com";
+
+    if (!user && !legacyPwd && !isDefaultAdmin) {
+      return res.status(404).json({
+        error: "USER_NOT_FOUND",
+        message: "No account found with this email address.",
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 999999).toString();
+    const otpRecord: StoredOtpRecord = {
+      otpHash: hashWorkspacePassword(otp),
+      attempts: 0,
+    };
+    await redis.set(`auth:reset:otp:${cleanEmail}`, otpRecord, { ex: 600 });
+
+    await sendPasswordResetOtpEmail({
+      toEmail: cleanEmail,
+      name: user?.name || "Organization Admin",
+      otp,
+    });
+
+    return res.json({
+      success: true,
+      message: `Password reset OTP sent to ${cleanEmail}. It expires in 10 minutes.`,
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "RESET_OTP_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Verify Email OTP & Reset Password
+authRouter.post("/reset-password-otp", async (req: Request, res: Response) => {
+  const { email, otp, newPassword, confirmPassword } = req.body as {
+    email?: string;
+    otp?: string;
+    newPassword?: string;
+    confirmPassword?: string;
+  };
+
+  if (!email?.trim() || !otp?.trim() || !newPassword || !confirmPassword) {
+    return res.status(400).json({
+      error: "ALL_FIELDS_REQUIRED",
+      message: "Email, 6-digit OTP, New Password, and Confirm Password are all required.",
+    });
+  }
+
+  if (newPassword !== confirmPassword) {
+    return res.status(400).json({
+      error: "PASSWORD_MISMATCH",
+      message: "New password and Confirm password do not match.",
+    });
+  }
+
+  if (newPassword.length < 6) {
+    return res.status(400).json({
+      error: "PASSWORD_TOO_SHORT",
+      message: "New password must be at least 6 characters long.",
+    });
+  }
+
+  const cleanEmail = email.toLowerCase().trim();
+  const otpKey = `auth:reset:otp:${cleanEmail}`;
+
+  try {
+    await initMasterDb();
+    const stored = await redis.get<StoredOtpRecord | string>(otpKey);
+    const otpRecord: StoredOtpRecord | null =
+      typeof stored === "string" ? (JSON.parse(stored) as StoredOtpRecord) : stored;
+
+    if (!otpRecord || !otpRecord.otpHash) {
+      return res.status(400).json({
+        error: "OTP_EXPIRED",
+        message: "Password reset OTP expired or not found. Please request a new code.",
+      });
+    }
+
+    if (otpRecord.attempts >= 5) {
+      await redis.del(otpKey);
+      return res.status(429).json({
+        error: "OTP_ATTEMPTS_EXCEEDED",
+        message: "Too many incorrect OTP attempts. Please request a new reset code.",
+      });
+    }
+
+    const isOtpValid = verifyWorkspacePassword(otp.trim(), otpRecord.otpHash);
+    if (!isOtpValid) {
+      otpRecord.attempts += 1;
+      await redis.set(otpKey, otpRecord, { ex: 600 });
+      return res.status(401).json({
+        error: "INVALID_OTP",
+        message: `Incorrect OTP. ${5 - otpRecord.attempts} attempt(s) remaining.`,
+      });
+    }
+
+    await redis.del(otpKey);
+    const newHash = hashWorkspacePassword(newPassword);
+
+    const user = await UserMasterModel.findOne({ email: cleanEmail });
+    if (user) {
+      user.passwordHash = newHash;
+      user.emailVerified = true;
+      await user.save();
+    } else {
+      await redis.set(`auth:user:password:${cleanEmail}`, newHash);
+    }
+
+    return res.json({
+      success: true,
+      message: "Password reset successfully via Email OTP! You can now sign in with your new password.",
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "RESET_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Password Reset Endpoint (via Current Password)
 authRouter.post("/reset-password", async (req: Request, res: Response) => {
   const { email, currentPassword, newPassword, confirmPassword } = req.body;
 
@@ -309,7 +437,35 @@ authRouter.post("/reset-password", async (req: Request, res: Response) => {
   }
 
   try {
+    await initMasterDb();
     const cleanEmail = email.toLowerCase().trim();
+    const registeredUser = await UserMasterModel.findOne({ email: cleanEmail });
+
+    if (registeredUser) {
+      const isCurrentValid = verifyWorkspacePassword(currentPassword, registeredUser.passwordHash);
+      if (!isCurrentValid) {
+        return res.status(401).json({
+          error: "INVALID_CURRENT_PASSWORD",
+          message: "Current password is incorrect. Please verify your existing password.",
+        });
+      }
+
+      if (newPassword === currentPassword) {
+        return res.status(400).json({
+          error: "SAME_PASSWORD",
+          message: "New password cannot be identical to current password.",
+        });
+      }
+
+      registeredUser.passwordHash = hashWorkspacePassword(newPassword);
+      await registeredUser.save();
+
+      return res.json({
+        success: true,
+        message: "Password reset successfully! You can now sign in with your new password.",
+      });
+    }
+
     const userPwdKey = `auth:user:password:${cleanEmail}`;
     const storedPassword = (await redis.get<string>(userPwdKey)) || getOptionalEnv("DEFAULT_ADMIN_PASSWORD");
 
