@@ -45,6 +45,25 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const [fleetData, setFleetData] = useState<FleetClusterData | null>(null);
   const [isLoadingFleet, setIsLoadingFleet] = useState(false);
   const [copiedTenantId, setCopiedTenantId] = useState(false);
+  const [usageMetrics, setUsageMetrics] = useState<{
+    apiCallCount?: number;
+    storageKbUsed?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get("/analytics/usage")
+      .then((res) => {
+        if (active && res.data?.metrics) {
+          setUsageMetrics(res.data.metrics);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [currentTenant, invoicesCount]);
 
   const handleCopyTenantId = () => {
     navigator.clipboard.writeText(currentTenant || "default");
@@ -123,11 +142,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     },
   ];
 
-  // Workspace Calculations (1,000 monthly tx, 20MB storage limit)
+  // Workspace Calculations (1,000 monthly tx, 20MB storage limit — synced with /analytics/usage)
   const WORKSPACE_API_LIMIT = 1000;
   const WORKSPACE_STORAGE_LIMIT_MB = 20;
-  const workspaceStorageKbUsed = invoicesCount * 16;
-  const workspaceRemainingTx = Math.max(0, WORKSPACE_API_LIMIT - invoicesCount);
+  const monthlyApiUsed = usageMetrics?.apiCallCount ?? invoicesCount;
+  const workspaceStorageKbUsed = usageMetrics?.storageKbUsed ?? Math.max(16, invoicesCount * 16);
+  const workspaceRemainingTx = Math.max(0, WORKSPACE_API_LIMIT - monthlyApiUsed);
   const workspaceRemainingMb = Math.max(
     0,
     parseFloat((WORKSPACE_STORAGE_LIMIT_MB - workspaceStorageKbUsed / 1024).toFixed(2))
@@ -316,13 +336,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 <div className="flex justify-between text-xs mb-1">
                   <span className="text-muted-foreground font-medium">Monthly API Calls</span>
                   <span className="text-foreground font-bold tabular-nums">
-                    {invoicesCount} / {WORKSPACE_API_LIMIT.toLocaleString()} tx
+                    {monthlyApiUsed} / {WORKSPACE_API_LIMIT.toLocaleString()} tx
                   </span>
                 </div>
                 <div className="h-2 bg-muted rounded-full overflow-hidden">
                   <div
                     style={{
-                      width: `${Math.min(100, Math.max(3, (invoicesCount / WORKSPACE_API_LIMIT) * 100))}%`,
+                      width: `${Math.min(100, Math.max(monthlyApiUsed > 0 ? 3 : 0, (monthlyApiUsed / WORKSPACE_API_LIMIT) * 100))}%`,
                     }}
                     className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
                   ></div>
