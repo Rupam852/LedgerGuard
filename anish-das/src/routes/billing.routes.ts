@@ -7,6 +7,7 @@ import { getTenantDb, getTenantModels, redis, initMasterDb, TenantMasterModel } 
 import { normalizeHomeState } from "../utils/indianGstStates.js";
 import { getErrorMessage } from "../utils/errors.js";
 import { ITenantInvoice, ITenantMaster } from "../types/models.js";
+import { dispatchTenantWebhookEvent } from "./webhooks.routes.js";
 
 export const billingRouter = Router();
 
@@ -181,6 +182,29 @@ billingRouter.get("/invoices", async (_req: Request, res: Response) => {
     const message = getErrorMessage(err);
     console.error(`Failed to fetch invoices for tenant ${tenantId}:`, message);
     return res.status(500).json({ error: "DB_FETCH_FAILED", message });
+  }
+});
+
+// Fetch Immutable Multi-Document ACID Audit Logs for isolated tenant database
+billingRouter.get("/audit-logs", async (_req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const tenantId = ctx.tenantId || "default";
+
+  try {
+    const tenantConn = await getTenantDb(tenantId);
+    const { AuditLogModel } = getTenantModels(tenantConn);
+    const logs = await AuditLogModel.find().sort({ createdAt: -1 }).limit(50).lean();
+
+    return res.json({
+      tenantId,
+      databaseName: `ledgerguard_tenant_${tenantId}`,
+      totalRecords: logs.length,
+      logs,
+    });
+  } catch (err: unknown) {
+    const message = getErrorMessage(err);
+    console.error(`Failed to fetch audit logs for tenant ${tenantId}:`, message);
+    return res.status(500).json({ error: "AUDIT_LOG_FETCH_FAILED", message });
   }
 });
 
@@ -497,6 +521,19 @@ billingRouter.post("/charge", async (req: Request, res: Response) => {
 
       // 5. Step 5: Save Idempotency state in Upstash Redis cache (24 hours TTL)
       await redis.set(redisIdemKey, JSON.stringify(createdInvoice), { ex: 86400 });
+
+      // Fire-and-forget live webhook dispatch to tenant's configured endpoint
+      const committedInvoice = createdInvoice as ITenantInvoice | null;
+      if (committedInvoice) {
+        void dispatchTenantWebhookEvent(tenantId, "invoice.committed", {
+          invoiceNumber: committedInvoice.invoiceNumber,
+          transactionId: committedInvoice.transactionId,
+          amountCents: committedInvoice.amountCents,
+          currency: committedInvoice.currency,
+          customerEmail: committedInvoice.customerEmail,
+          status: committedInvoice.status,
+        });
+      }
 
       return res.status(201).json({
         status: "COMMITTED",

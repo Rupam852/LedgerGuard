@@ -18,6 +18,17 @@ interface StoredApiKeys {
   rotatedAt: string;
 }
 
+export interface WebhookDeliveryLog {
+  id: string;
+  event: string;
+  targetUrl: string;
+  statusCode: number | null;
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  timestamp: string;
+}
+
 function isBlockedPrivateHost(hostname: string): boolean {
   const lower = hostname.toLowerCase().trim();
   if (
@@ -90,6 +101,93 @@ async function getOrInitWebhookConfig(tenantId: string): Promise<StoredWebhookCo
   return created;
 }
 
+async function recordDeliveryLog(tenantId: string, log: WebhookDeliveryLog): Promise<void> {
+  try {
+    const logKey = `webhook:logs:${tenantId}`;
+    await redis.lpush(logKey, JSON.stringify(log));
+    await redis.ltrim(logKey, 0, 9);
+  } catch {
+    // Non-blocking telemetry log
+  }
+}
+
+/**
+ * Dispatches an HMAC-SHA256 signed webhook event to the tenant's configured HTTPS endpoint
+ * and records the delivery outcome in Redis.
+ */
+export async function dispatchTenantWebhookEvent(
+  tenantId: string,
+  eventName: string,
+  data: Record<string, unknown>,
+  overrideUrl?: string
+): Promise<WebhookDeliveryLog | null> {
+  const config = await getOrInitWebhookConfig(tenantId);
+  const targetUrl = (overrideUrl !== undefined ? overrideUrl : config.webhookUrl).trim();
+  if (!targetUrl) return null;
+
+  const check = validateWebhookUrl(targetUrl);
+  if (!check.valid) return null;
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const eventId = `evt_${crypto.randomBytes(8).toString("hex")}`;
+  const payloadObj = {
+    id: eventId,
+    event: eventName,
+    tenantId,
+    createdAt: new Date().toISOString(),
+    data,
+  };
+  const rawPayload = JSON.stringify(payloadObj);
+  const signature = crypto
+    .createHmac("sha256", config.signingSecret)
+    .update(`${timestamp}.${rawPayload}`)
+    .digest("hex");
+
+  const startMs = Date.now();
+  try {
+    const response = await fetch(check.url.toString(), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "LedgerGuard-Webhook-Dispatcher/1.0",
+        "X-LedgerGuard-Event": eventName,
+        "X-LedgerGuard-Signature": `t=${timestamp},v1=${signature}`,
+      },
+      body: rawPayload,
+      signal: AbortSignal.timeout(5000),
+    });
+    const latencyMs = Date.now() - startMs;
+    const entry: WebhookDeliveryLog = {
+      id: eventId,
+      event: eventName,
+      targetUrl,
+      statusCode: response.status,
+      ok: response.ok,
+      latencyMs,
+      message: response.ok
+        ? `HTTP ${response.status} OK — Delivered '${eventName}' in ${latencyMs}ms`
+        : `HTTP ${response.status} (${response.statusText || "Error"}) in ${latencyMs}ms`,
+      timestamp: new Date().toISOString(),
+    };
+    await recordDeliveryLog(tenantId, entry);
+    return entry;
+  } catch (err: unknown) {
+    const latencyMs = Date.now() - startMs;
+    const entry: WebhookDeliveryLog = {
+      id: eventId,
+      event: eventName,
+      targetUrl,
+      statusCode: null,
+      ok: false,
+      latencyMs,
+      message: `Unreachable: ${getErrorMessage(err)}`,
+      timestamp: new Date().toISOString(),
+    };
+    await recordDeliveryLog(tenantId, entry);
+    return entry;
+  }
+}
+
 // Fetch persisted workspace API keys & webhook configuration
 webhooksRouter.get("/config", async (_req: Request, res: Response) => {
   const ctx = getTenantContext();
@@ -108,6 +206,22 @@ webhooksRouter.get("/config", async (_req: Request, res: Response) => {
     });
   } catch (err: unknown) {
     return res.status(500).json({ error: "CONFIG_FETCH_FAILED", message: getErrorMessage(err) });
+  }
+});
+
+// Fetch recent webhook delivery logs (last 10)
+webhooksRouter.get("/logs", async (_req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const tenantId = ctx.tenantId || "default";
+
+  try {
+    const rawLogs = await redis.lrange<string | WebhookDeliveryLog>(`webhook:logs:${tenantId}`, 0, 9);
+    const logs: WebhookDeliveryLog[] = (rawLogs || []).map((item) =>
+      typeof item === "string" ? (JSON.parse(item) as WebhookDeliveryLog) : item
+    );
+    return res.json({ tenantId, logs });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: "LOGS_FETCH_FAILED", message: getErrorMessage(err) });
   }
 });
 
@@ -190,55 +304,34 @@ webhooksRouter.post("/test-ping", async (req: Request, res: Response) => {
       await redis.set(`webhook:config:${tenantId}`, config);
     }
 
-    const timestamp = Math.floor(Date.now() / 1000);
-    const payloadObj = {
-      id: `evt_${crypto.randomBytes(8).toString("hex")}`,
-      event: "invoice.committed",
+    const result = await dispatchTenantWebhookEvent(
       tenantId,
-      createdAt: new Date().toISOString(),
-      data: {
+      "invoice.committed",
+      {
         invoiceNumber: `INV-PING-${Date.now().toString().slice(-4)}`,
         amountCents: 10000,
         currency: "INR",
         status: "COMMITTED",
         testMode: true,
       },
-    };
-    const rawPayload = JSON.stringify(payloadObj);
-    const signature = crypto
-      .createHmac("sha256", config.signingSecret)
-      .update(`${timestamp}.${rawPayload}`)
-      .digest("hex");
+      targetUrl
+    );
 
-    const startMs = Date.now();
-    const response = await fetch(check.url.toString(), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "LedgerGuard-Webhook-Dispatcher/1.0",
-        "X-LedgerGuard-Event": "invoice.committed",
-        "X-LedgerGuard-Signature": `t=${timestamp},v1=${signature}`,
-      },
-      body: rawPayload,
-      signal: AbortSignal.timeout(6000),
-    });
-    const latencyMs = Date.now() - startMs;
-
-    if (!response.ok) {
+    if (!result || !result.ok) {
       return res.status(502).json({
         error: "WEBHOOK_DELIVERY_FAILED",
-        statusCode: response.status,
-        latencyMs,
-        message: `Destination responded with HTTP ${response.status} (${response.statusText || "Error"}) in ${latencyMs}ms.`,
+        statusCode: result?.statusCode ?? null,
+        latencyMs: result?.latencyMs ?? 0,
+        message: result?.message || "Webhook delivery failed.",
       });
     }
 
     return res.json({
       success: true,
-      statusCode: response.status,
-      latencyMs,
-      eventId: payloadObj.id,
-      message: `HTTP ${response.status} OK — Delivered signed event 'invoice.committed' in ${latencyMs}ms`,
+      statusCode: result.statusCode,
+      latencyMs: result.latencyMs,
+      eventId: result.id,
+      message: result.message,
     });
   } catch (err: unknown) {
     return res.status(502).json({
