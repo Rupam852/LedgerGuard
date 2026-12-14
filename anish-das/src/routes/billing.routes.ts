@@ -741,3 +741,316 @@ billingRouter.post("/simulate-rollback", async (req: Request, res: Response) => 
     return res.status(500).json({ error: "ROLLBACK_SIMULATION_FAILED", message: getErrorMessage(err) });
   }
 });
+
+// Inter-Tenant / Org-to-Org Payment Settlement (Deadlock-Free Dual Redlock + Two-Phase Saga + Compensating Rollback)
+billingRouter.post("/transfer", async (req: Request, res: Response) => {
+  const ctx = getTenantContext();
+  const sourceTenantId = (ctx.tenantId || "default").toLowerCase().trim();
+  const reqWithCrypto = req as CryptoVerifiedRequest;
+  const { targetTenantId, amountCents, description, idempotencyKey } = req.body as {
+    targetTenantId?: string;
+    amountCents?: number;
+    description?: string;
+    idempotencyKey?: string;
+  };
+
+  const cleanTarget = (targetTenantId || "").toLowerCase().trim();
+  const parsedAmountCents = Math.round(Number(amountCents));
+
+  if (!cleanTarget || !parsedAmountCents || parsedAmountCents <= 0) {
+    return res.status(400).json({
+      error: "INVALID_TRANSFER_REQUEST",
+      message: "Valid targetTenantId and positive amountCents are required.",
+    });
+  }
+
+  if (cleanTarget === sourceTenantId) {
+    return res.status(400).json({
+      error: "SELF_TRANSFER_FORBIDDEN",
+      message: "Source and target workspace IDs cannot be identical.",
+    });
+  }
+
+  const idemKey = idempotencyKey || `idem_txfer_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+  const redisIdemKey = `idempotency:transfer:${sourceTenantId}:${idemKey}`;
+
+  try {
+    await initMasterDb();
+    const [sourceMaster, targetMaster] = await Promise.all([
+      TenantMasterModel.findOne({ tenantId: sourceTenantId }).lean(),
+      TenantMasterModel.findOne({ tenantId: cleanTarget }).lean(),
+    ]);
+
+    if (sourceMaster && sourceMaster.status === "SUSPENDED") {
+      return res.status(403).json({
+        error: "WORKSPACE_SUSPENDED",
+        message: `Source workspace '${sourceTenantId}' is SUSPENDED.`,
+      });
+    }
+
+    if (!targetMaster) {
+      return res.status(404).json({
+        error: "TARGET_TENANT_NOT_FOUND",
+        message: `Target workspace '${cleanTarget}' was not found. Please verify the Workspace/Tenant ID.`,
+      });
+    }
+
+    if (targetMaster.status === "SUSPENDED") {
+      return res.status(403).json({
+        error: "TARGET_WORKSPACE_SUSPENDED",
+        message: `Target workspace '${cleanTarget}' is currently SUSPENDED and cannot receive payments.`,
+      });
+    }
+
+    const cached = await redis.get(redisIdemKey);
+    if (cached) {
+      const parsed = typeof cached === "string" ? JSON.parse(cached) : cached;
+      return res.status(200).json({
+        status: "ALREADY_PROCESSED",
+        message: "Idempotent duplicate transfer intercepted via Redis.",
+        transfer: parsed,
+      });
+    }
+
+    // Deadlock-Free Alphabetical Dual Redlock Ordering
+    const [firstTenant, secondTenant] = [sourceTenantId, cleanTarget].sort();
+    const lockKey1 = `lock:tenant:${firstTenant}:transfer`;
+    const lockKey2 = `lock:tenant:${secondTenant}:transfer`;
+    const lockToken = crypto.randomUUID();
+
+    const gotLock1 = await redis.set(lockKey1, lockToken, { nx: true, ex: 15 });
+    if (!gotLock1) {
+      return res.status(429).json({
+        error: "LOCK_CONTENTION",
+        message: "Concurrent transfer in progress on source/target workspace. Please retry.",
+      });
+    }
+
+    const gotLock2 = await redis.set(lockKey2, lockToken, { nx: true, ex: 15 });
+    if (!gotLock2) {
+      await releaseDistributedLock(lockKey1, lockToken);
+      return res.status(429).json({
+        error: "LOCK_CONTENTION",
+        message: "Concurrent transfer in progress on target workspace. Please retry.",
+      });
+    }
+
+    try {
+      const [sourceConn, targetConn] = await Promise.all([
+        getTenantDb(sourceTenantId),
+        getTenantDb(cleanTarget),
+      ]);
+      const sourceModels = getTenantModels(sourceConn);
+      const targetModels = getTenantModels(targetConn);
+
+      const sourceState = normalizeHomeState(sourceMaster?.homeState);
+      const targetState = normalizeHomeState(targetMaster.homeState);
+      const supplyType = sourceState === targetState ? "INTRA_STATE" : "INTER_STATE";
+      const timestamp = new Date().toISOString();
+      const suffix = Date.now().toString().slice(-6);
+      const payInvNum = `INV-PAY-${suffix}`;
+      const rcvInvNum = `INV-RCV-${suffix}`;
+      const txId = `tx_saga_${Date.now()}`;
+
+      const rsaSignature = (req.headers["x-signature-sha256"] as string) || null;
+      const rsaFingerprint = (req.headers["x-key-fingerprint"] as string) || null;
+      const verifiedPublicKeyPem = reqWithCrypto.verifiedPublicKeyPem || null;
+      const signedPayload = reqWithCrypto.signedPayload || null;
+      const cleanDesc = description?.trim() || `Inter-Tenant Settlement (${sourceTenantId} → ${cleanTarget})`;
+
+      // Phase 1: Commit Outgoing Payment in Source Tenant DB
+      let outgoingInvoice: ITenantInvoice | null = null;
+      const srcSession = await sourceConn.startSession();
+      try {
+        await srcSession.withTransaction(async () => {
+          const [doc] = await sourceModels.InvoiceModel.create(
+            [
+              {
+                invoiceNumber: payInvNum,
+                idempotencyKey: `${idemKey}_out`,
+                customerId: cleanTarget,
+                customerName: `${targetMaster.name} (${cleanTarget})`,
+                customerEmail: `settlement@${cleanTarget}.ledgerguard.io`,
+                placeOfSupply: targetState,
+                sellerState: sourceState,
+                supplyType,
+                sacCode: "998313",
+                quantity: 1,
+                unitPriceCents: parsedAmountCents,
+                amountCents: parsedAmountCents,
+                currency: "INR",
+                isGstApplicable: true,
+                gstRate: 18,
+                status: "COMMITTED",
+                transactionId: txId,
+                description: `[OUTGOING → ${cleanTarget}] ${cleanDesc}`,
+                timestamp,
+                rsaSignature,
+                rsaFingerprint,
+                rsaPublicKeyPem: verifiedPublicKeyPem,
+                signedPayload,
+              },
+            ],
+            { session: srcSession }
+          );
+
+          await sourceModels.AuditLogModel.create(
+            [
+              {
+                eventType: "INVOICE_COMMITTED",
+                transactionId: txId,
+                invoiceNumber: payInvNum,
+                idempotencyKey: `${idemKey}_out`,
+                actorEmail: ctx.userEmail || ctx.userId || null,
+                status: "COMMITTED",
+                amountCents: parsedAmountCents,
+                rsaSignature,
+                rsaFingerprint,
+                details: `Saga Phase 1: Inter-tenant payment sent from ${sourceTenantId} to ${cleanTarget}.`,
+                timestamp,
+              },
+            ],
+            { session: srcSession }
+          );
+
+          outgoingInvoice = doc.toObject();
+        });
+      } finally {
+        await srcSession.endSession();
+      }
+
+      // Phase 2: Commit Incoming Settlement in Target Tenant DB (with Compensating Rollback on Failure)
+      let incomingInvoice: ITenantInvoice | null = null;
+      const tgtSession = await targetConn.startSession();
+      try {
+        await tgtSession.withTransaction(async () => {
+          const [doc] = await targetModels.InvoiceModel.create(
+            [
+              {
+                invoiceNumber: rcvInvNum,
+                idempotencyKey: `${idemKey}_in`,
+                customerId: sourceTenantId,
+                customerName: `${sourceMaster?.name || sourceTenantId} (${sourceTenantId})`,
+                customerEmail: ctx.userEmail || `sender@${sourceTenantId}.ledgerguard.io`,
+                placeOfSupply: sourceState,
+                sellerState: targetState,
+                supplyType,
+                sacCode: "998313",
+                quantity: 1,
+                unitPriceCents: parsedAmountCents,
+                amountCents: parsedAmountCents,
+                currency: "INR",
+                isGstApplicable: true,
+                gstRate: 18,
+                status: "COMMITTED",
+                transactionId: txId,
+                description: `[RECEIVED ← ${sourceTenantId}] ${cleanDesc}`,
+                timestamp,
+                rsaSignature,
+                rsaFingerprint,
+                rsaPublicKeyPem: verifiedPublicKeyPem,
+                signedPayload,
+              },
+            ],
+            { session: tgtSession }
+          );
+
+          await targetModels.AuditLogModel.create(
+            [
+              {
+                eventType: "INVOICE_COMMITTED",
+                transactionId: txId,
+                invoiceNumber: rcvInvNum,
+                idempotencyKey: `${idemKey}_in`,
+                actorEmail: ctx.userEmail || ctx.userId || null,
+                status: "COMMITTED",
+                amountCents: parsedAmountCents,
+                rsaSignature,
+                rsaFingerprint,
+                details: `Saga Phase 2: Inter-tenant settlement received from ${sourceTenantId} into ${cleanTarget}.`,
+                timestamp,
+              },
+            ],
+            { session: tgtSession }
+          );
+
+          incomingInvoice = doc.toObject();
+        });
+      } catch (phase2Err: unknown) {
+        // Compensating Rollback on Source Tenant DB
+        const compSession = await sourceConn.startSession();
+        try {
+          await compSession.withTransaction(async () => {
+            await sourceModels.InvoiceModel.updateOne(
+              { invoiceNumber: payInvNum },
+              {
+                $set: {
+                  status: "ROLLED_BACK",
+                  rollbackReason: `Saga Phase 2 failed on target '${cleanTarget}': ${getErrorMessage(phase2Err)}`,
+                },
+              },
+              { session: compSession }
+            );
+            await sourceModels.AuditLogModel.create(
+              [
+                {
+                  eventType: "TRANSACTION_ABORTED",
+                  transactionId: txId,
+                  invoiceNumber: payInvNum,
+                  actorEmail: ctx.userEmail || ctx.userId || null,
+                  status: "ROLLED_BACK",
+                  amountCents: 0,
+                  details: `Saga Compensating Rollback: ${payInvNum} reverted after target DB failure.`,
+                  timestamp: new Date().toISOString(),
+                },
+              ],
+              { session: compSession }
+            );
+          });
+        } finally {
+          await compSession.endSession();
+        }
+        throw phase2Err;
+      } finally {
+        await tgtSession.endSession();
+      }
+
+      const resultPayload = {
+        transactionId: txId,
+        sourceTenantId,
+        targetTenantId: cleanTarget,
+        outgoingInvoice,
+        incomingInvoice,
+      };
+      await redis.set(redisIdemKey, JSON.stringify(resultPayload), { ex: 86400 });
+
+      const rcvInv = incomingInvoice as ITenantInvoice | null;
+      if (rcvInv) {
+        void dispatchTenantWebhookEvent(cleanTarget, "invoice.committed", {
+          invoiceNumber: rcvInv.invoiceNumber,
+          transactionId: txId,
+          fromTenantId: sourceTenantId,
+          amountCents: rcvInv.amountCents,
+          currency: rcvInv.currency,
+          status: rcvInv.status,
+        });
+      }
+
+      return res.status(201).json({
+        status: "COMMITTED",
+        message: `Inter-tenant payment settled atomically from '${sourceTenantId}' to '${cleanTarget}'.`,
+        transfer: resultPayload,
+      });
+    } finally {
+      await Promise.all([
+        releaseDistributedLock(lockKey1, lockToken),
+        releaseDistributedLock(lockKey2, lockToken),
+      ]);
+    }
+  } catch (err: unknown) {
+    return res.status(500).json({
+      error: "TRANSFER_FAILED",
+      message: getErrorMessage(err),
+    });
+  }
+});
