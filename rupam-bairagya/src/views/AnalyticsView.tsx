@@ -13,12 +13,14 @@ import {
 import { Invoice } from "../types/index.js";
 import { apiClient } from "../services/api.js";
 import { useTheme } from "../utils/theme.js";
+import { Card } from "../components/ui/card.js";
 import {
   Chart as ChartJS,
   CategoryScale,
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Title,
   Tooltip,
   Legend,
@@ -27,7 +29,7 @@ import {
   ChartOptions,
   TooltipItem,
 } from "chart.js";
-import { Line, Doughnut } from "react-chartjs-2";
+import { Line, Doughnut, Bar } from "react-chartjs-2";
 
 // Register Chart.js Modules (Required for Canvas Rendering)
 ChartJS.register(
@@ -35,6 +37,7 @@ ChartJS.register(
   LinearScale,
   PointElement,
   LineElement,
+  BarElement,
   Title,
   Tooltip,
   Legend,
@@ -168,8 +171,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
       legend: {
         position: "top",
         labels: {
-          boxWidth: 12,
-          font: { size: 11, family: "Inter, sans-serif", weight: 600 },
+          usePointStyle: true,
+          pointStyle: "circle",
+          boxWidth: 8,
+          boxHeight: 8,
+          font: { size: 11, family: "'Plus Jakarta Sans', Inter, sans-serif", weight: 600 },
           color: isDark ? "#cbd5e1" : "#475569",
         },
       },
@@ -252,8 +258,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
       legend: {
         position: "bottom",
         labels: {
-          boxWidth: 10,
-          font: { size: 10, weight: 500 },
+          usePointStyle: true,
+          pointStyle: "circle",
+          boxWidth: 8,
+          boxHeight: 8,
+          font: { size: 10, family: "'Plus Jakarta Sans', Inter, sans-serif", weight: 500 },
           color: isDark ? "#94a3b8" : "#64748b",
         },
       },
@@ -370,8 +379,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
 
       {/* Main Charts & Breakdown Section (Powered by Chart.js) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        {/* Left: 24-Hour Throughput & Volume Chart (Chart.js Canvas) */}
-        <div className="lg:col-span-2 min-w-0 p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl space-y-4 shadow-2xs">
+      {/* Left: 24-Hour Throughput & Volume Chart (Chart.js Canvas) */}
+        <Card className="lg:col-span-2 min-w-0 p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -396,10 +405,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
               Sub-5ms Query Latency
             </span>
           </div>
-        </div>
+        </Card>
 
         {/* Right: Active Quota Expenditure (Chart.js Doughnut) */}
-        <div className="min-w-0 p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl space-y-4 shadow-2xs flex flex-col justify-between">
+        <Card className="min-w-0 p-4 sm:p-6 space-y-4 flex flex-col justify-between">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -429,7 +438,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
                 style={{
                   width: `${Math.min(100, Math.max(quotaUsed > 0 ? 3 : 0, (quotaUsed / 2000) * 100))}%`,
                 }}
-                className="h-full bg-blue-600 rounded-full"
+                className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
               ></div>
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 flex justify-between pt-0.5">
@@ -439,11 +448,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
               </span>
             </div>
           </div>
-        </div>
+        </Card>
       </div>
 
-      {/* Bottom Section: Customer Spending Breakdown */}
-      <div className="p-4 sm:p-6 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800/80 rounded-2xl space-y-4 shadow-2xs">
+      {/* Bottom Section: Customer Spending Breakdown + Horizontal Bar Chart */}
+      <Card className="p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -459,37 +468,91 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ currentTenant, inv
             No customer transactions recorded yet in this workspace.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-            {topCustomers.map((c) => {
-              const totalVolumeFloat = parseFloat(totalRupees) || 1;
-              const customerVolumeFloat = parseFloat(c.volumeRupees) || 0;
-              const pct = Math.min(100, Math.round((customerVolumeFloat / totalVolumeFloat) * 100));
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 pt-1 items-center">
+            <div className="lg:col-span-2 h-52 w-full">
+              <Bar
+                data={{
+                  labels: topCustomers.slice(0, 6).map((c) =>
+                    c.email.length > 18 ? `${c.email.slice(0, 15)}...` : c.email
+                  ),
+                  datasets: [
+                    {
+                      label: "Volume (₹)",
+                      data: topCustomers.slice(0, 6).map((c) => parseFloat(c.volumeRupees) || 0),
+                      backgroundColor: isDark ? "rgba(59, 130, 246, 0.75)" : "rgba(37, 99, 235, 0.85)",
+                      borderRadius: 6,
+                      barThickness: 18,
+                    },
+                  ],
+                }}
+                options={{
+                  indexAxis: "y",
+                  responsive: true,
+                  maintainAspectRatio: false,
+                  plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                      backgroundColor: isDark ? "#1e293b" : "#0f172a",
+                      padding: 8,
+                      cornerRadius: 8,
+                      callbacks: {
+                        label: (ctx) => ` ₹${Number(ctx.raw || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`,
+                      },
+                    },
+                  },
+                  scales: {
+                    x: {
+                      grid: { color: isDark ? "#1e293b" : "#f1f5f9" },
+                      ticks: {
+                        font: { size: 10, family: "'Plus Jakarta Sans', Inter, sans-serif" },
+                        color: isDark ? "#94a3b8" : "#64748b",
+                        callback: (val) => `₹${val}`,
+                      },
+                    },
+                    y: {
+                      grid: { display: false },
+                      ticks: {
+                        font: { size: 10, family: "'Plus Jakarta Sans', Inter, sans-serif", weight: 600 },
+                        color: isDark ? "#cbd5e1" : "#334155",
+                      },
+                    },
+                  },
+                }}
+              />
+            </div>
 
-              return (
-                <div key={c.email} className="p-3.5 bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700/80 rounded-xl space-y-2 min-w-0">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-800 dark:text-slate-200 font-semibold truncate min-w-0" title={c.email}>
-                      {c.email}
-                    </span>
-                    <span className="text-slate-900 dark:text-slate-100 font-bold tabular-nums shrink-0">
-                      ₹{customerVolumeFloat.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[10.5px] text-slate-400">
-                    <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                      <div
-                        style={{ width: `${Math.max(5, pct)}%` }}
-                        className="h-full bg-blue-600 rounded-full"
-                      ></div>
+            <div className="lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {topCustomers.map((c) => {
+                const totalVolumeFloat = parseFloat(totalRupees) || 1;
+                const customerVolumeFloat = parseFloat(c.volumeRupees) || 0;
+                const pct = Math.min(100, Math.round((customerVolumeFloat / totalVolumeFloat) * 100));
+
+                return (
+                  <div key={c.email} className="p-3.5 bg-muted/60 border border-border rounded-xl space-y-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-foreground font-semibold truncate min-w-0" title={c.email}>
+                        {c.email}
+                      </span>
+                      <span className="text-foreground font-bold tabular-nums shrink-0">
+                        ₹{customerVolumeFloat.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                      </span>
                     </div>
-                    <span className="tabular-nums font-medium text-slate-500 dark:text-slate-400">{pct}% ({c.invoicesCount} tx)</span>
+                    <div className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
+                      <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div
+                          style={{ width: `${Math.max(5, pct)}%` }}
+                          className="h-full bg-blue-600 rounded-full transition-all duration-500 ease-out"
+                        ></div>
+                      </div>
+                      <span className="tabular-nums font-medium">{pct}% ({c.invoicesCount} tx)</span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   );
 };
