@@ -15,11 +15,70 @@ function createSmtpTransporter() {
     host,
     port,
     secure: port === 465,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
     auth: {
       user,
       pass,
     },
   });
+}
+
+async function dispatchEmail(params: {
+  toEmail: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<{ sent: boolean; provider: string }> {
+  // 1. Prefer HTTPS Email Webhook (e.g., Google Apps Script Web App) — works on Render Free Tier where SMTP ports are blocked
+  const emailWebhookUrl = getOptionalEnv("EMAIL_WEBHOOK_URL");
+  if (emailWebhookUrl) {
+    const webhookSecret = getOptionalEnv("EMAIL_WEBHOOK_SECRET");
+    const response = await fetch(emailWebhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        to: params.toEmail,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+        secret: webhookSecret || undefined,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      throw new Error(`Email webhook returned HTTP ${response.status}: ${errBody.slice(0, 160)}`);
+    }
+
+    const result = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (result.ok === false) {
+      throw new Error(result.error || "Email webhook rejected delivery.");
+    }
+
+    return { sent: true, provider: "apps-script-https" };
+  }
+
+  // 2. Fallback to Nodemailer SMTP (for localhost / environments with open SMTP ports)
+  const transporter = createSmtpTransporter();
+  const fromEmail = getOptionalEnv("SMTP_USER", "noreply@ledgerguard.io");
+
+  if (!transporter) {
+    console.warn(`[Mailer] Neither EMAIL_WEBHOOK_URL nor SMTP credentials are configured for ${params.toEmail}.`);
+    return { sent: false, provider: "none" };
+  }
+
+  await transporter.sendMail({
+    from: `"LedgerGuard Security" <${fromEmail}>`,
+    to: params.toEmail,
+    subject: params.subject,
+    text: params.text,
+    html: params.html,
+  });
+
+  return { sent: true, provider: "smtp" };
 }
 
 export async function sendVerificationOtpEmail(params: {
@@ -28,14 +87,6 @@ export async function sendVerificationOtpEmail(params: {
   organizationName: string;
   otp: string;
 }): Promise<{ sent: boolean; provider: string }> {
-  const transporter = createSmtpTransporter();
-  const fromEmail = getOptionalEnv("SMTP_USER", "noreply@ledgerguard.io");
-
-  if (!transporter) {
-    console.warn(`[Mailer] SMTP credentials missing. OTP for ${params.toEmail}: ${params.otp}`);
-    return { sent: false, provider: "console-fallback" };
-  }
-
   const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0;">
       <div style="background: #0f172a; color: #ffffff; padding: 18px 22px; border-radius: 12px; margin-bottom: 20px;">
@@ -55,15 +106,12 @@ export async function sendVerificationOtpEmail(params: {
     </div>
   `;
 
-  await transporter.sendMail({
-    from: `"LedgerGuard Security" <${fromEmail}>`,
-    to: params.toEmail,
+  return dispatchEmail({
+    toEmail: params.toEmail,
     subject: `${params.otp} is your LedgerGuard verification code`,
     text: `Hi ${params.name}, your LedgerGuard verification code for ${params.organizationName} is ${params.otp}. It expires in 10 minutes.`,
     html,
   });
-
-  return { sent: true, provider: "smtp" };
 }
 
 export async function sendPasswordResetOtpEmail(params: {
@@ -71,14 +119,6 @@ export async function sendPasswordResetOtpEmail(params: {
   name: string;
   otp: string;
 }): Promise<{ sent: boolean; provider: string }> {
-  const transporter = createSmtpTransporter();
-  const fromEmail = getOptionalEnv("SMTP_USER", "noreply@ledgerguard.io");
-
-  if (!transporter) {
-    console.warn(`[Mailer] SMTP credentials missing. Reset OTP for ${params.toEmail}: ${params.otp}`);
-    return { sent: false, provider: "console-fallback" };
-  }
-
   const html = `
     <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0;">
       <div style="background: #0f172a; color: #ffffff; padding: 18px 22px; border-radius: 12px; margin-bottom: 20px;">
@@ -98,13 +138,10 @@ export async function sendPasswordResetOtpEmail(params: {
     </div>
   `;
 
-  await transporter.sendMail({
-    from: `"LedgerGuard Security" <${fromEmail}>`,
-    to: params.toEmail,
+  return dispatchEmail({
+    toEmail: params.toEmail,
     subject: `${params.otp} is your LedgerGuard password reset code`,
     text: `Hi ${params.name}, your LedgerGuard password reset OTP is ${params.otp}. It expires in 10 minutes.`,
     html,
   });
-
-  return { sent: true, provider: "smtp" };
 }
