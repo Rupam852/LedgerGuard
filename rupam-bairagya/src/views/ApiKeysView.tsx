@@ -1,5 +1,19 @@
-import React, { useState } from "react";
-import { KeyRound, Eye, EyeOff, Copy, Check, RefreshCw, Send, CheckCircle2 } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import {
+  KeyRound,
+  Eye,
+  EyeOff,
+  Copy,
+  Check,
+  RefreshCw,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  Save,
+} from "lucide-react";
+import { apiClient } from "../services/api.js";
+import { getApiErrorMessage } from "../utils/errors.js";
 
 interface ApiKeysViewProps {
   currentTenant: string;
@@ -7,13 +21,57 @@ interface ApiKeysViewProps {
 
 export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
   const [showLiveSecret, setShowLiveSecret] = useState(false);
+  const [showSigningSecret, setShowSigningSecret] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [webhookUrl, setWebhookUrl] = useState(`https://${currentTenant || "enterprise"}.com/api/v1/ledgerguard-webhook`);
-  const [isSendingPing, setIsSendingPing] = useState(false);
-  const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
 
-  const liveSecretKey = `lg_live_sec_991823_${currentTenant}_448a912d8`;
-  const testPubKey = `lg_test_pub_002819_${currentTenant}_771f883c1`;
+  const [liveSecretKey, setLiveSecretKey] = useState<string>("Loading...");
+  const [testPubKey, setTestPubKey] = useState<string>("Loading...");
+  const [signingSecret, setSigningSecret] = useState<string>("Loading...");
+  const [webhookUrl, setWebhookUrl] = useState<string>("");
+
+  const [isLoadingConfig, setIsLoadingConfig] = useState<boolean>(true);
+  const [isRotatingKeys, setIsRotatingKeys] = useState<boolean>(false);
+  const [isSavingUrl, setIsSavingUrl] = useState<boolean>(false);
+  const [isSendingPing, setIsSendingPing] = useState<boolean>(false);
+
+  const [webhookResult, setWebhookResult] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadConfig = async () => {
+      setIsLoadingConfig(true);
+      setWebhookResult(null);
+      try {
+        const res = await apiClient.get("/webhooks/config");
+        if (!active) return;
+        const { apiKeys, webhookConfig } = res.data || {};
+        if (apiKeys) {
+          setLiveSecretKey(apiKeys.liveSecretKey);
+          setTestPubKey(apiKeys.testPublishableKey);
+        }
+        if (webhookConfig) {
+          setWebhookUrl(webhookConfig.webhookUrl || "");
+          setSigningSecret(webhookConfig.signingSecret || "");
+        }
+      } catch (err: unknown) {
+        if (!active) return;
+        setWebhookResult({
+          type: "error",
+          message: getApiErrorMessage(err, "Failed to load API keys and webhook configuration."),
+        });
+      } finally {
+        if (active) setIsLoadingConfig(false);
+      }
+    };
+
+    loadConfig();
+    return () => {
+      active = false;
+    };
+  }, [currentTenant]);
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -21,21 +79,82 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleSendTestWebhook = () => {
+  const handleRotateKeys = async () => {
+    setIsRotatingKeys(true);
+    setWebhookResult(null);
+    try {
+      const res = await apiClient.post("/webhooks/rotate-keys");
+      if (res.data?.apiKeys) {
+        setLiveSecretKey(res.data.apiKeys.liveSecretKey);
+        setTestPubKey(res.data.apiKeys.testPublishableKey);
+      }
+      setWebhookResult({
+        type: "success",
+        message: "Workspace API keys rotated successfully. Update your server environment variables.",
+      });
+    } catch (err: unknown) {
+      setWebhookResult({
+        type: "error",
+        message: getApiErrorMessage(err, "Failed to rotate workspace API keys."),
+      });
+    } finally {
+      setIsRotatingKeys(false);
+    }
+  };
+
+  const handleSaveWebhookUrl = async () => {
+    setIsSavingUrl(true);
+    setWebhookResult(null);
+    try {
+      const res = await apiClient.post("/webhooks/config", { webhookUrl: webhookUrl.trim() });
+      if (res.data?.webhookConfig) {
+        setWebhookUrl(res.data.webhookConfig.webhookUrl || "");
+      }
+      setWebhookResult({
+        type: "success",
+        message: webhookUrl.trim()
+          ? "Webhook destination URL saved to workspace vault."
+          : "Webhook destination cleared.",
+      });
+    } catch (err: unknown) {
+      setWebhookResult({
+        type: "error",
+        message: getApiErrorMessage(err, "Failed to save webhook URL."),
+      });
+    } finally {
+      setIsSavingUrl(false);
+    }
+  };
+
+  const handleSendTestWebhook = async () => {
     setIsSendingPing(true);
-    setWebhookStatus(null);
-    setTimeout(() => {
+    setWebhookResult(null);
+    try {
+      const res = await apiClient.post("/webhooks/test-ping", {
+        webhookUrl: webhookUrl.trim(),
+      });
+      setWebhookResult({
+        type: "success",
+        message: res.data?.message || "Webhook delivered successfully.",
+      });
+    } catch (err: unknown) {
+      setWebhookResult({
+        type: "error",
+        message: getApiErrorMessage(err, "Webhook test delivery failed."),
+      });
+    } finally {
       setIsSendingPing(false);
-      setWebhookStatus("HTTP 200 OK — Delivered event 'invoice.committed'");
-    }, 700);
+    }
   };
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">API Keys & Developer Webhooks</h1>
+        <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+          API Keys & Developer Webhooks
+        </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Programmatic authentication credentials and real-time ledger event streaming for workspace:{" "}
+          Cryptographically random credentials and HMAC-SHA256 signed event streaming for workspace:{" "}
           <span className="text-blue-600 dark:text-blue-400 font-semibold">{currentTenant}</span>
         </p>
       </div>
@@ -48,9 +167,21 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
               <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
               <span>Workspace API Credentials</span>
             </h3>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 font-medium shrink-0">
-              ACTIVE
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRotateKeys}
+                disabled={isLoadingConfig || isRotatingKeys}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition flex items-center gap-1 disabled:opacity-50"
+                title="Generate new cryptographic API keys"
+              >
+                <RefreshCw className={`w-3 h-3 ${isRotatingKeys ? "animate-spin text-blue-600" : ""}`} />
+                <span>{isRotatingKeys ? "Rotating..." : "Rotate Keys"}</span>
+              </button>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 font-medium shrink-0">
+                ACTIVE
+              </span>
+            </div>
           </div>
 
           <div className="space-y-4 text-xs">
@@ -58,13 +189,20 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
             <div className="space-y-1.5">
               <div className="flex justify-between items-center gap-2 text-slate-600 dark:text-slate-400 font-medium">
                 <span>Production Secret Key:</span>
-                <span className="text-[10px] text-amber-600 dark:text-amber-400 font-sans font-semibold shrink-0">Server-Side Only</span>
+                <span className="text-[10px] text-amber-600 dark:text-amber-400 font-sans font-semibold shrink-0">
+                  Server-Side Only
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="flex-1 min-w-0 bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 truncate select-all">
-                  {showLiveSecret ? liveSecretKey : "••••••••••••••••••••••••••••••••••••••••"}
+                  {isLoadingConfig
+                    ? "Loading..."
+                    : showLiveSecret
+                    ? liveSecretKey
+                    : "••••••••••••••••••••••••••••••••••••••••"}
                 </div>
                 <button
+                  type="button"
                   onClick={() => setShowLiveSecret(!showLiveSecret)}
                   className="p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition shrink-0"
                   title={showLiveSecret ? "Hide Key" : "Reveal Key"}
@@ -72,11 +210,17 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
                   {showLiveSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleCopy(liveSecretKey, "live")}
-                  className="p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition shrink-0"
+                  disabled={isLoadingConfig}
+                  className="p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition shrink-0 disabled:opacity-50"
                   title="Copy Key"
                 >
-                  {copiedKey === "live" ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedKey === "live" ? (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
                 </button>
               </div>
             </div>
@@ -85,18 +229,26 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
             <div className="space-y-1.5">
               <div className="flex justify-between items-center gap-2 text-slate-600 dark:text-slate-400 font-medium">
                 <span>Sandbox Publishable Key:</span>
-                <span className="text-[10px] text-blue-600 dark:text-blue-400 font-sans font-semibold shrink-0">Public Client</span>
+                <span className="text-[10px] text-blue-600 dark:text-blue-400 font-sans font-semibold shrink-0">
+                  Public Client
+                </span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="flex-1 min-w-0 bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 truncate select-all">
                   {testPubKey}
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleCopy(testPubKey, "test")}
-                  className="p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition shrink-0"
+                  disabled={isLoadingConfig}
+                  className="p-2 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition shrink-0 disabled:opacity-50"
                   title="Copy Key"
                 >
-                  {copiedKey === "test" ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  {copiedKey === "test" ? (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-4 h-4" />
+                  )}
                 </button>
               </div>
             </div>
@@ -104,7 +256,9 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
 
           <div className="p-3 bg-slate-50 dark:bg-[#1E293B]/60 rounded-xl border border-slate-200 dark:border-slate-700/80 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
             <div className="font-semibold text-slate-700 dark:text-slate-300">Security Best Practice:</div>
-            <div>Never share secret keys in client-side code. Requests signed with secret keys bypass rate throttling.</div>
+            <div>
+              Keys are generated with 128-bit cryptographic entropy in Redis. Rotate immediately if exposed in client logs.
+            </div>
           </div>
         </div>
 
@@ -116,29 +270,84 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
               <span>Event Stream Webhook</span>
             </h3>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800 font-medium">
-              DISPATCHER READY
+              HMAC-SHA256 SIGNED
             </span>
           </div>
 
           <div className="space-y-3">
             <div>
               <label className="text-xs text-slate-600 dark:text-slate-400 font-medium block mb-1.5">
-                Endpoint URL (HTTPS Destination)
+                Endpoint URL (HTTPS Destination — e.g. from webhook.site)
               </label>
-              <input
-                type="url"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
-                required
-              />
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://webhook.site/your-unique-id"
+                  className="flex-1 min-w-0 bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#1E293B] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveWebhookUrl}
+                  disabled={isSavingUrl || isLoadingConfig}
+                  className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1E293B] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                  title="Save Endpoint URL"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{isSavingUrl ? "Saving..." : "Save"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* HMAC Signing Secret */}
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center gap-2 text-xs text-slate-600 dark:text-slate-400 font-medium">
+                <span className="flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Signing Secret (X-LedgerGuard-Signature):</span>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0 bg-slate-50 dark:bg-[#1E293B]/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-[11px] font-mono text-slate-800 dark:text-slate-200 truncate select-all">
+                  {isLoadingConfig
+                    ? "Loading..."
+                    : showSigningSecret
+                    ? signingSecret
+                    : "whsec_••••••••••••••••••••••••••••••••"}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSigningSecret(!showSigningSecret)}
+                  className="p-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition shrink-0"
+                  title={showSigningSecret ? "Hide Secret" : "Reveal Secret"}
+                >
+                  {showSigningSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(signingSecret, "whsec")}
+                  disabled={isLoadingConfig}
+                  className="p-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition shrink-0 disabled:opacity-50"
+                  title="Copy Signing Secret"
+                >
+                  {copiedKey === "whsec" ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
               <div className="font-semibold text-slate-700 dark:text-slate-300">Subscribed Events:</div>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {["invoice.committed", "transaction.deduplicated", "tenant.pool_booted"].map((ev) => (
-                  <span key={ev} className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[10px] border border-slate-200 dark:border-slate-700">
+                  <span
+                    key={ev}
+                    className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[10px] border border-slate-200 dark:border-slate-700"
+                  >
                     {ev}
                   </span>
                 ))}
@@ -146,18 +355,29 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
             </div>
 
             <button
+              type="button"
               onClick={handleSendTestWebhook}
-              disabled={isSendingPing}
+              disabled={isSendingPing || isLoadingConfig}
               className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold text-xs transition flex items-center justify-center gap-2 shadow-sm mt-3 active:scale-95"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSendingPing ? "animate-spin" : ""}`} />
-              <span>{isSendingPing ? "Dispatching Webhook..." : "Send Test Ping Event"}</span>
+              <span>{isSendingPing ? "Dispatching Live Webhook..." : "Send Real Test Ping Event"}</span>
             </button>
 
-            {webhookStatus && (
-              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-200 font-medium animate-pop">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>{webhookStatus}</span>
+            {webhookResult && (
+              <div
+                className={`p-3 rounded-xl border flex items-start gap-2 text-xs font-medium animate-pop ${
+                  webhookResult.type === "success"
+                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                    : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+                }`}
+              >
+                {webhookResult.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <span className="break-words">{webhookResult.message}</span>
               </div>
             )}
           </div>
@@ -166,4 +386,3 @@ export const ApiKeysView: React.FC<ApiKeysViewProps> = ({ currentTenant }) => {
     </div>
   );
 };
-
